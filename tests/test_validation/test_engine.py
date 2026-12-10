@@ -13,7 +13,7 @@ from pydantic_core import PydanticCustomError
 from weevr.errors import ConfigSchemaError
 
 from weevr_cli.validation import engine
-from weevr_cli.validation.engine import dedupe_issues, validate_file
+from weevr_cli.validation.engine import dedupe_issues, undefined_column_set, validate_file
 from weevr_cli.validation.results import ValidationIssue
 
 GOOD_THREAD = (
@@ -383,3 +383,34 @@ def test_import_is_quiet_with_unrelated_src_on_path(tmp_path: Path) -> None:
         check=False,
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_undefined_column_set_error_names_the_set(tmp_path: Path) -> None:
+    """Pins weevr-core's wording: the loom-supplied column set check depends on it."""
+    _write(
+        tmp_path,
+        "b/fact.thread",
+        'config_version: "1.0"\n'
+        "sources: {fact: {type: csv, path: data/fact.csv}}\n"
+        "steps:\n"
+        "  - rename: {column_set: std}\n"
+        "target: {path: Tables/fact_b}\n",
+    )
+    weave = _write(
+        tmp_path, "b/sales.weave", 'config_version: "1.0"\nthreads: [{ref: b/fact.thread}]\n'
+    )
+    [issue] = validate_file(weave, project_root=tmp_path)
+    assert undefined_column_set(issue.message) == "std"
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "thread 'fact': source 'dim' references undefined lookup 'shared'; "
+        "available lookups: (none)",
+        "Field required",
+        "",
+    ],
+)
+def test_other_messages_name_no_column_set(message: str) -> None:
+    assert undefined_column_set(message) is None

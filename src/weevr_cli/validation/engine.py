@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any, Literal
@@ -166,6 +167,25 @@ def validate_file(path: Path, *, project_root: Path | None = None) -> list[Valid
         message = f"Cannot load file: {type(exc).__name__}: {exc}"
         return [ValidationIssue("error", message, display_path(path, project_root))]
     return []
+
+
+# weevr-core 1.x gives no error code for a rename step whose column set no
+# visible scope defines, only this wording. It is the one place the CLI
+# depends on it; if the wording changes, the error is reported as is.
+_UNDEFINED_COLUMN_SET = re.compile(r"references undefined column set '([^']+)'")
+
+
+def undefined_column_set(message: str) -> str | None:
+    """Return the column set an undefined-column-set error names, if it is one.
+
+    Args:
+        message: A validation issue's message.
+
+    Returns:
+        The column set's name, or None for any other message.
+    """
+    match = _UNDEFINED_COLUMN_SET.search(message)
+    return match.group(1) if match else None
 
 
 def dedupe_issues(issues: list[ValidationIssue]) -> list[ValidationIssue]:

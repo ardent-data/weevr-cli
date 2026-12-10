@@ -18,7 +18,14 @@ from weevr_cli.ignore import (
 )
 from weevr_cli.output import print_error, print_json
 from weevr_cli.state import AppState
-from weevr_cli.validation.engine import dedupe_issues, silence_weevr_logging, validate_file
+from weevr_cli.validation.engine import (
+    dedupe_issues,
+    display_path,
+    silence_weevr_logging,
+    undefined_column_set,
+    validate_file,
+)
+from weevr_cli.validation.loom_scope import LoomScope
 from weevr_cli.validation.orphans import find_orphans
 from weevr_cli.validation.results import ValidationIssue, ValidationResult
 from weevr_cli.validation.semantic import check_resolved
@@ -81,6 +88,34 @@ def _parse_file(path: Path) -> dict[str, Any] | None:
         return data if isinstance(data, dict) else None
     except (yaml.YAMLError, OSError, UnicodeDecodeError):
         return None
+
+
+def _loom_supplied_column_sets(
+    issues: list[ValidationIssue],
+    weave: Path,
+    project_root: Path,
+    looms: LoomScope,
+) -> list[ValidationIssue]:
+    """Turn undefined-column-set errors into a warning when a loom supplies the set.
+
+    A weave is validated on its own, so it can't see column sets defined on a
+    loom that runs it. When a loom referencing the weave defines the set, the
+    weave is valid in that loom: report a warning on the weave instead.
+    """
+    weave_file = display_path(weave, project_root)
+    result: list[ValidationIssue] = []
+    for issue in issues:
+        name = undefined_column_set(issue.message) if issue.severity == "error" else None
+        sources = looms.looms_defining(weave_file, name) if name is not None else []
+        if sources:
+            issue = ValidationIssue(
+                "warning",
+                f"column set '{name}' comes from {', '.join(sources)}; "
+                "this weave can't run on its own",
+                weave_file,
+            )
+        result.append(issue)
+    return result
 
 
 def _render_rich(result: ValidationResult, state: AppState) -> None:
@@ -189,8 +224,20 @@ def run_validate(
         )
         raise SystemExit(1)
 
+    # Every loom in the project, not only the ones being validated, may supply
+    # column sets to a weave; ignored looms aren't deployed, so they don't.
+    looms = (
+        LoomScope(
+            project_root, ignore_spec=load_combined_ignore(project_root, include_deploy=False)
+        )
+        if project_root is not None
+        else None
+    )
+
     for file_path in files_to_check:
         file_issues = validate_file(file_path, project_root=project_root)
+        if looms is not None and project_root is not None and file_path.suffix == ".weave":
+            file_issues = _loom_supplied_column_sets(file_issues, file_path, project_root, looms)
         all_issues.extend(file_issues)
         # Plan-time checks need a clean load, so they run only for weaves and
         # looms that passed.
