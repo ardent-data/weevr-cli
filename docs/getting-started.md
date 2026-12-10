@@ -4,7 +4,8 @@ This guide walks you through installing the CLI, creating a project, and deployi
 
 ## Prerequisites
 
-- **Python 3.11** — the same version as Fabric Runtime 1.3. Python 3.12 and later are not supported.
+- **Python 3.12 or later** for weevr-cli 3.0 (weevr 2.0). For weevr-cli 2.0.x (weevr 1.x), use
+  **Python 3.11**, the same version as Fabric Runtime 1.3.
 - **Azure CLI** (`az`) — required for deploy and status commands
 
 ## Installation
