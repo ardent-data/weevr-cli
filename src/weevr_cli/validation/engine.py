@@ -103,6 +103,17 @@ def _severity(exc: WeevError) -> Literal["error", "warning"]:
     return "error"
 
 
+# Pydantic words every ValueError raised in a validator as "Value error, <text>".
+_VALUE_ERROR_PREFIX = "Value error, "
+
+
+def _pydantic_message(error_type: str, message: str) -> str:
+    """Return a pydantic error message without the prefix pydantic adds to ValueErrors."""
+    if error_type == "value_error" and message.startswith(_VALUE_ERROR_PREFIX):
+        return message[len(_VALUE_ERROR_PREFIX) :]
+    return message
+
+
 def _is_unknown_field(error_type: str, message: str) -> bool:
     return error_type == "extra_forbidden" or "Extra inputs are not permitted" in message
 
@@ -116,7 +127,7 @@ def _issues_from_exception(
     if isinstance(exc.cause, ValidationError):
         issues: list[ValidationIssue] = []
         for error in exc.cause.errors():
-            message = error["msg"]
+            message = _pydantic_message(error["type"], error["msg"])
             if _is_unknown_field(error["type"], message):
                 message = f"{message} {_upgrade_hint()}"
             location = ".".join(str(part) for part in error["loc"]) or None

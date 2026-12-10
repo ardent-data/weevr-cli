@@ -773,3 +773,27 @@ def test_validate_weave_scoped_lookup_passes_strict(
     monkeypatch.chdir(project)
     result = runner.invoke(app, args)
     assert result.exit_code == 0, result.output
+
+
+def test_validate_value_error_has_no_pydantic_prefix(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    thread = (
+        'config_version: "1.0"\n'
+        "sources: {fact: {type: csv, path: data/fact.csv}}\n"
+        "target: {path: Tables/fact}\n"
+    )
+    weave = (
+        'config_version: "1.0"\n'
+        "threads: [{ref: a/fact.thread}]\n"
+        "pre_steps:\n"
+        "  - {type: quality_gate, name: no_shrink, check: row_count_delta, target: fact,\n"
+        "     max_decrease_pct: 10}\n"
+    )
+    project = _make_project(tmp_path, {"a/fact.thread": thread, "a/nightly.weave": weave})
+    monkeypatch.chdir(project)
+    data = _json_validate(["a/nightly.weave"])
+    assert data["exit_code"] == 1
+    [issue] = data["issues"]
+    assert issue["location"] == "pre_steps"
+    assert issue["message"].startswith("pre_steps[0] ('no_shrink'):")
