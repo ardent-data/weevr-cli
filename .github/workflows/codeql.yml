@@ -1,27 +1,28 @@
 name: CodeQL
 
-# Disabled until repo is public (GHAS required for private repos).
-# To re-enable: uncomment the triggers and add `actions: read` to permissions.
 on:
-  workflow_dispatch: # manual trigger only
-  # push:
-  #   branches:
-  #     - main
-  # pull_request:
-  #   branches:
-  #     - main
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  schedule:
+    - cron: "27 6 * * 1" # weekly, Monday 06:27 UTC
+  workflow_dispatch:
 
 jobs:
   analyze:
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: read
       security-events: write
 
     strategy:
       fail-fast: false
       matrix:
-        language: [python]
+        language: [actions, python]
 
     steps:
       - uses: actions/checkout@v7
@@ -30,10 +31,8 @@ jobs:
         uses: github/codeql-action/init@v4
         with:
           languages: ${{ matrix.language }}
+          build-mode: none
           queries: security-and-quality
-
-      - name: Autobuild
-        uses: github/codeql-action/autobuild@v4
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v4
