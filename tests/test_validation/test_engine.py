@@ -403,11 +403,15 @@ def test_undefined_column_set_error_names_the_set(tmp_path: Path) -> None:
     assert undefined_column_set(issue.message) == "std"
 
 
+_UNDEFINED_LOOKUP = (
+    "thread 'fact': source 'dim' references undefined lookup 'shared'; available lookups: (none)"
+)
+
+
 @pytest.mark.parametrize(
     "message",
     [
-        "thread 'fact': source 'dim' references undefined lookup 'shared'; "
-        "available lookups: (none)",
+        _UNDEFINED_LOOKUP,
         "Field required",
         "",
     ],
