@@ -797,3 +797,37 @@ def test_validate_value_error_has_no_pydantic_prefix(
     [issue] = data["issues"]
     assert issue["location"] == "pre_steps"
     assert issue["message"].startswith("pre_steps[0] ('no_shrink'):")
+
+
+# A thread using a column set it doesn't define itself.
+_SET_THREAD = (
+    'config_version: "1.0"\n'
+    "sources: {fact: {type: csv, path: data/fact.csv}}\n"
+    "steps:\n"
+    "  - rename: {column_set: std}\n"
+    "target: {path: Tables/fact_b}\n"
+    "write: {mode: overwrite}\n"
+)
+_STD_SET = "column_sets:\n  std: {source: {type: yaml, path: mappings/std.yaml}}\n"
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        pytest.param(["validate", "b/fact.thread", "--strict"], id="single-file"),
+        pytest.param(["validate", "--strict"], id="project-scan"),
+    ],
+)
+def test_validate_weave_scoped_column_set_passes_strict(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, args: list[str]
+) -> None:
+    """A thread relying on its weave's column set stays clean, as with lookups."""
+    weave = 'config_version: "1.0"\n' + _STD_SET + "threads: [{ref: b/fact.thread}]\n"
+    loom = 'config_version: "1.0"\nweaves: [{ref: b/sales.weave}]\n'
+    project = _make_project(
+        tmp_path, {"b/fact.thread": _SET_THREAD, "b/sales.weave": weave, "b/main.loom": loom}
+    )
+    monkeypatch.chdir(project)
+    result = runner.invoke(app, ["--json", *args])
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.output)["issues"] == []
