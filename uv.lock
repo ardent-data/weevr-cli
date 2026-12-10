@@ -944,7 +944,7 @@ requires-dist = [
     { name = "pyyaml", specifier = ">=6.0,<7.0" },
     { name = "rich", specifier = ">=13.0.0" },
     { name = "typer", specifier = ">=0.15.0" },
-    { name = "weevr-core", specifier = ">=1.20.5,<2.0" },
+    { name = "weevr-core", specifier = ">=1.21.2,<2.0" },
 ]
 
 [package.metadata.requires-dev]
@@ -963,13 +963,13 @@ docs = [
 
 [[package]]
 name = "weevr-core"
-version = "1.20.5"
+version = "1.21.5"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "pydantic" },
     { name = "pyyaml" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/53/27/60d09c592806223dbfb8a23d8d48b5a3a116ac6049f7532d9c97dde8b823/weevr_core-1.20.5.tar.gz", hash = "sha256:06241457c657fc810a9a82af4b10a75d3af2f50b1b582e17ebcb1b909ff8cbbe", size = 110744, upload-time = "2026-11-01T03:34:59.731Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a5/2d/bf9cda2e62f5414c16a618e8c3dcfb7eee569fd7cd4a65b1a667d869589d/weevr_core-1.21.5.tar.gz", hash = "sha256:9087adf203ddbaa2a0696c85d1437f7879018577c0a214ec55d19d6bfb79bc0d", size = 118874, upload-time = "2026-12-02T20:27:55.052Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/bd/65/c501d92c39eefd378cfea9369a052e8d9d044dfb08315e14330d94940540/weevr_core-1.20.5-py3-none-any.whl", hash = "sha256:8cb737fc8eda373eb43642b38b301bb436a020d03f637222332c37f16e96bf14", size = 132161, upload-time = "2026-11-01T03:34:57.518Z" },
+    { url = "https://files.pythonhosted.org/packages/4a/0d/8a6a7bd1ca87b1861bf72fbf9935288ba02647a70ca2a8d0bbe7f2c00609/weevr_core-1.21.5-py3-none-any.whl", hash = "sha256:77aef9f95e3f721557f754d78a42c051b25cde98ea2e12f6d97c89471c8312d8", size = 140577, upload-time = "2026-12-02T20:27:53.345Z" },
 ]

@@ -8,11 +8,12 @@ import sys
 from pathlib import Path
 
 import pytest
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
+from pydantic_core import PydanticCustomError
 from weevr.errors import ConfigSchemaError
 
 from weevr_cli.validation import engine
-from weevr_cli.validation.engine import dedupe_issues, validate_file
+from weevr_cli.validation.engine import dedupe_issues, undefined_column_set, validate_file
 from weevr_cli.validation.results import ValidationIssue
 
 GOOD_THREAD = (
@@ -208,6 +209,66 @@ def test_unknown_field_error_carries_upgrade_hint(
     assert "pip install --upgrade weevr-core" in issues[0].message
 
 
+_PLAIN_THREAD = (
+    'config_version: "1.0"\n'
+    "sources: {fact: {type: csv, path: data/fact.csv}}\n"
+    "target: {path: Tables/fact}\n"
+    "write: {mode: overwrite}\n"
+)
+
+
+def test_value_error_prefix_is_dropped(tmp_path: Path) -> None:
+    _write(tmp_path, "a/fact.thread", _PLAIN_THREAD)
+    weave = _write(
+        tmp_path,
+        "a/nightly.weave",
+        'config_version: "1.0"\n'
+        "threads: [{ref: a/fact.thread}]\n"
+        "pre_steps:\n"
+        "  - {type: quality_gate, name: no_shrink, check: row_count_delta, target: fact,\n"
+        "     max_decrease_pct: 10}\n",
+    )
+    issues = validate_file(weave, project_root=tmp_path)
+    assert [(i.severity, i.file, i.location) for i in issues] == [
+        ("error", "a/nightly.weave", "pre_steps")
+    ]
+    assert issues[0].message.startswith("pre_steps[0] ('no_shrink'):")
+
+
+class _Checked(BaseModel):
+    name: str
+
+    @field_validator("name")
+    @classmethod
+    def _check(cls, value: str) -> str:
+        if value == "prefixed":
+            raise ValueError("Value error, said twice")
+        if value == "custom":
+            raise PydanticCustomError("value_error", "no prefix here")
+        return value
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [("prefixed", "Value error, said twice"), ("custom", "no prefix here")],
+)
+def test_value_error_prefix_is_dropped_once_and_only_when_present(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, expected: str
+) -> None:
+    path = _write(tmp_path, "x.thread", GOOD_THREAD)
+    with pytest.raises(ValidationError) as exc_info:
+        _Checked.model_validate({"name": name})
+    cause = exc_info.value
+    assert cause.errors()[0]["type"] == "value_error"
+
+    def fake_load_config(*args: object, **kwargs: object) -> None:
+        raise ConfigSchemaError("Schema validation failed", cause=cause, file_path=str(path))
+
+    monkeypatch.setattr(engine, "load_config", fake_load_config)
+    issues = validate_file(path, project_root=tmp_path)
+    assert [i.message for i in issues] == [expected]
+
+
 def test_unexpected_exceptions_propagate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = _write(tmp_path, "x.thread", GOOD_THREAD)
 
@@ -322,3 +383,38 @@ def test_import_is_quiet_with_unrelated_src_on_path(tmp_path: Path) -> None:
         check=False,
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_undefined_column_set_error_names_the_set(tmp_path: Path) -> None:
+    """Pins weevr-core's wording: the loom-supplied column set check depends on it."""
+    _write(
+        tmp_path,
+        "b/fact.thread",
+        'config_version: "1.0"\n'
+        "sources: {fact: {type: csv, path: data/fact.csv}}\n"
+        "steps:\n"
+        "  - rename: {column_set: std}\n"
+        "target: {path: Tables/fact_b}\n",
+    )
+    weave = _write(
+        tmp_path, "b/sales.weave", 'config_version: "1.0"\nthreads: [{ref: b/fact.thread}]\n'
+    )
+    [issue] = validate_file(weave, project_root=tmp_path)
+    assert undefined_column_set(issue.message) == "std"
+
+
+_UNDEFINED_LOOKUP = (
+    "thread 'fact': source 'dim' references undefined lookup 'shared'; available lookups: (none)"
+)
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        _UNDEFINED_LOOKUP,
+        "Field required",
+        "",
+    ],
+)
+def test_other_messages_name_no_column_set(message: str) -> None:
+    assert undefined_column_set(message) is None

@@ -773,3 +773,197 @@ def test_validate_weave_scoped_lookup_passes_strict(
     monkeypatch.chdir(project)
     result = runner.invoke(app, args)
     assert result.exit_code == 0, result.output
+
+
+def test_validate_value_error_has_no_pydantic_prefix(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    thread = (
+        'config_version: "1.0"\n'
+        "sources: {fact: {type: csv, path: data/fact.csv}}\n"
+        "target: {path: Tables/fact}\n"
+    )
+    weave = (
+        'config_version: "1.0"\n'
+        "threads: [{ref: a/fact.thread}]\n"
+        "pre_steps:\n"
+        "  - {type: quality_gate, name: no_shrink, check: row_count_delta, target: fact,\n"
+        "     max_decrease_pct: 10}\n"
+    )
+    project = _make_project(tmp_path, {"a/fact.thread": thread, "a/nightly.weave": weave})
+    monkeypatch.chdir(project)
+    data = _json_validate(["a/nightly.weave"])
+    assert data["exit_code"] == 1
+    [issue] = data["issues"]
+    assert issue["location"] == "pre_steps"
+    assert issue["message"].startswith("pre_steps[0] ('no_shrink'):")
+
+
+# A thread using a column set it doesn't define itself.
+_SET_THREAD = (
+    'config_version: "1.0"\n'
+    "sources: {fact: {type: csv, path: data/fact.csv}}\n"
+    "steps:\n"
+    "  - rename: {column_set: std}\n"
+    "target: {path: Tables/fact_b}\n"
+    "write: {mode: overwrite}\n"
+)
+_STD_SET = "column_sets:\n  std: {source: {type: yaml, path: mappings/std.yaml}}\n"
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        pytest.param(["validate", "b/fact.thread", "--strict"], id="single-file"),
+        pytest.param(["validate", "--strict"], id="project-scan"),
+    ],
+)
+def test_validate_weave_scoped_column_set_passes_strict(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, args: list[str]
+) -> None:
+    """A thread relying on its weave's column set stays clean, as with lookups."""
+    weave = 'config_version: "1.0"\n' + _STD_SET + "threads: [{ref: b/fact.thread}]\n"
+    loom = 'config_version: "1.0"\nweaves: [{ref: b/sales.weave}]\n'
+    project = _make_project(
+        tmp_path, {"b/fact.thread": _SET_THREAD, "b/sales.weave": weave, "b/main.loom": loom}
+    )
+    monkeypatch.chdir(project)
+    result = runner.invoke(app, ["--json", *args])
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.output)["issues"] == []
+
+
+_LOOM_WITH_SET = 'config_version: "1.0"\n' + _STD_SET + "weaves: [{ref: b/sales.weave}]\n"
+_PLAIN_WEAVE = 'config_version: "1.0"\nthreads: [{ref: b/fact.thread}]\n'
+
+
+@pytest.mark.parametrize(
+    "args", [pytest.param(["b/sales.weave"], id="weave"), pytest.param([], id="project-scan")]
+)
+def test_validate_loom_supplied_column_set_warns_on_weave(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, args: list[str]
+) -> None:
+    project = _make_project(
+        tmp_path,
+        {
+            "b/fact.thread": _SET_THREAD,
+            "b/sales.weave": _PLAIN_WEAVE,
+            "b/main.loom": _LOOM_WITH_SET,
+        },
+    )
+    monkeypatch.chdir(project)
+    data = _json_validate(args)
+    assert data["exit_code"] == 0, data
+    [issue] = data["issues"]
+    assert (issue["severity"], issue["file"], issue["location"]) == (
+        "warning",
+        "b/sales.weave",
+        None,
+    )
+    assert "'std'" in issue["message"]
+    assert "b/main.loom" in issue["message"]
+
+
+def test_validate_loom_supplied_column_set_fails_strict(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(
+        tmp_path,
+        {
+            "b/fact.thread": _SET_THREAD,
+            "b/sales.weave": _PLAIN_WEAVE,
+            "b/main.loom": _LOOM_WITH_SET,
+        },
+    )
+    monkeypatch.chdir(project)
+    data = _json_validate(["--strict", "b/sales.weave"])
+    assert data["exit_code"] == 1
+    assert data["errors"] == 1
+
+
+@pytest.mark.parametrize(
+    "loom",
+    [
+        pytest.param('config_version: "1.0"\nweaves: [{ref: b/sales.weave}]\n', id="no-set"),
+        pytest.param(_LOOM_WITH_SET.replace("std:", "other:"), id="other-set"),
+        pytest.param(_LOOM_WITH_SET.replace("b/sales.weave", "b/x.weave"), id="other-weave"),
+    ],
+)
+def test_validate_undefined_column_set_without_supplying_loom_is_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, loom: str
+) -> None:
+    project = _make_project(
+        tmp_path, {"b/fact.thread": _SET_THREAD, "b/sales.weave": _PLAIN_WEAVE, "b/main.loom": loom}
+    )
+    monkeypatch.chdir(project)
+    data = _json_validate(["b/sales.weave"])
+    assert data["exit_code"] == 1
+    [issue] = data["issues"]
+    assert (issue["severity"], issue["file"]) == ("error", "b/fact.thread")
+    assert "undefined column set 'std'" in issue["message"]
+
+
+def test_validate_ignored_loom_does_not_supply_column_set(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(
+        tmp_path,
+        {
+            "b/fact.thread": _SET_THREAD,
+            "b/sales.weave": _PLAIN_WEAVE,
+            "b/main.loom": _LOOM_WITH_SET,
+            ".weevrignore": "b/main.loom\n",
+        },
+    )
+    monkeypatch.chdir(project)
+    data = _json_validate(["b/sales.weave"])
+    assert data["exit_code"] == 1
+    assert data["issues"][0]["severity"] == "error"
+
+
+def test_validate_undefined_column_set_in_loom_is_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    loom = 'config_version: "1.0"\nweaves: [{ref: b/sales.weave}]\n'
+    project = _make_project(
+        tmp_path, {"b/fact.thread": _SET_THREAD, "b/sales.weave": _PLAIN_WEAVE, "b/main.loom": loom}
+    )
+    monkeypatch.chdir(project)
+    data = _json_validate(["b/main.loom"])
+    assert data["exit_code"] == 1
+    assert [i["severity"] for i in data["issues"]] == ["error"]
+
+
+def test_validate_names_every_supplying_loom(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(
+        tmp_path,
+        {
+            "b/fact.thread": _SET_THREAD,
+            "b/sales.weave": _PLAIN_WEAVE,
+            "z.loom": _LOOM_WITH_SET,
+            "a.loom": _LOOM_WITH_SET,
+        },
+    )
+    monkeypatch.chdir(project)
+    data = _json_validate(["b/sales.weave"])
+    assert data["exit_code"] == 0
+    assert "a.loom, z.loom" in data["issues"][0]["message"]
+
+
+def test_validate_undefined_column_set_outside_project_is_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without a project root no loom is consulted, so the error stays."""
+    (tmp_path / "fact.thread").write_text(_SET_THREAD)
+    (tmp_path / "sales.weave").write_text('config_version: "1.0"\nthreads: [{ref: fact.thread}]\n')
+    (tmp_path / "main.loom").write_text(
+        'config_version: "1.0"\n' + _STD_SET + "weaves: [{ref: sales.weave}]\n"
+    )
+    monkeypatch.chdir(tmp_path)
+    data = _json_validate(["sales.weave"])
+    assert data["exit_code"] == 1
+    [issue] = data["issues"]
+    assert issue["severity"] == "error"
+    assert "undefined column set 'std'" in issue["message"]

@@ -332,3 +332,57 @@ class TestDeployAuthError:
         ):
             result = runner.invoke(app, ["deploy", "--skip-validation"], catch_exceptions=False)
         assert result.exit_code == 1
+
+
+_SET_THREAD = (
+    'config_version: "1.0"\n'
+    "sources: {fact: {type: csv, path: data/fact.csv}}\n"
+    "steps:\n"
+    "  - rename: {column_set: std}\n"
+    "target: {path: Tables/fact}\n"
+)
+
+
+def _use_warning_only_project() -> None:
+    """Replace the fixture's files with a valid project whose only issue is a warning.
+
+    The loom supplies the column set the weave's thread uses, so validating the
+    weave on its own gives a warning, not an error.
+    """
+    for path in [*Path("threads").iterdir(), *Path("weaves").iterdir()]:
+        path.unlink()
+    Path("threads/fact.thread").write_text(_SET_THREAD)
+    Path("weaves/sales.weave").write_text(
+        'config_version: "1.0"\nthreads: [{ref: threads/fact.thread}]\n'
+    )
+    Path("main.loom").write_text(
+        'config_version: "1.0"\n'
+        "column_sets:\n"
+        "  std: {source: {type: yaml, path: mappings/std.yaml}}\n"
+        "weaves: [{ref: weaves/sales.weave}]\n"
+    )
+
+
+class TestDeployValidationGate:
+    def test_validation_error_blocks_deploy(self, mock_azure: MagicMock) -> None:
+        # The fixture's files don't load in weevr-core, so validation fails.
+        result = runner.invoke(app, ["--json", "deploy"], catch_exceptions=False)
+        assert result.exit_code == 1
+        assert "validation_failed" in result.output
+        mock_azure.upload_file.assert_not_called()
+
+    def test_validation_warning_does_not_block_deploy(self, mock_azure: MagicMock) -> None:
+        _use_warning_only_project()
+        result = runner.invoke(app, ["deploy"], catch_exceptions=False)
+        assert result.exit_code == 0, result.output
+        assert "warning" in result.output
+        assert mock_azure.upload_file.call_count >= 1
+
+    def test_strict_validation_blocks_deploy_on_warning(self, mock_azure: MagicMock) -> None:
+        _use_warning_only_project()
+        result = runner.invoke(
+            app, ["--json", "deploy", "--strict-validation"], catch_exceptions=False
+        )
+        assert result.exit_code == 1
+        assert "validation_failed" in result.output
+        mock_azure.upload_file.assert_not_called()
