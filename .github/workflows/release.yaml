@@ -2,7 +2,7 @@ name: Release
 
 on:
   push:
-    branches: [main]
+    branches: [main, 2.x]
 
 permissions:
   contents: write
@@ -21,6 +21,8 @@ jobs:
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+          # Each line releases from its own branch with that branch's config and manifest.
+          target-branch: ${{ github.ref_name }}
 
   build:
     needs: release
