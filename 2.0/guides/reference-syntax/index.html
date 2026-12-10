@@ -739,6 +739,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#column-sets-from-a-loom" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Column sets from a loom
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#variables-and-parameters" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1047,6 +1058,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#column-sets-from-a-loom" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Column sets from a loom
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#variables-and-parameters" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1197,6 +1219,20 @@ engine otherwise only runs when it plans the weave:</p>
 <p>These are reported on the weave file, or on the thread file for per-thread
 problems. <code>weevr list --format dag</code> shows the plan the engine builds when a
 weave passes.</p>
+<h2 id="column-sets-from-a-loom">Column sets from a loom<a class="headerlink" href="#column-sets-from-a-loom" title="Permanent link">&para;</a></h2>
+<p>A weave is validated on its own, so it can't see a column set defined on the
+loom that runs it. When a loom in the project references the weave and
+defines the set, <code>weevr validate</code> reports a <strong>warning</strong> on the weave naming
+that loom: the set comes from the loom, so the weave can't run by itself.
+Validate the loom to check the weave with the set in place. When no such loom
+defines the set, it is an error, as it is outside a project, where there are
+no looms to look in. A loom excluded by <code>.weevr/ignore</code> or <code>.weevrignore</code>
+doesn't count, since it isn't deployed.</p>
+<p><code>--strict</code> treats this warning as an error. To validate a project like this
+with <code>--strict</code>, define the column set on the weave instead.</p>
+<p>Validating a thread file on its own doesn't check the column sets or source
+lookups it uses, because they may come from a weave or loom. Validate the
+weave or loom, or run <code>weevr validate</code> with no path, to check them.</p>
 <h2 id="variables-and-parameters">Variables and parameters<a class="headerlink" href="#variables-and-parameters" title="Permanent link">&para;</a></h2>
 <p>References to <code>${param.x}</code>, <code>${env.X}</code>, and other variables are resolved
 during validation. Because validation runs without a Fabric run context:</p>
