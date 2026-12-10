@@ -1,5 +1,25 @@
 # Release Notes
 
+## Validation with weevr-core 1.21
+
+The CLI now requires weevr-core 1.21.2 or later. weevr-core 1.21 checks more
+at load time, so `weevr validate` may report errors it didn't before:
+
+- A `row_count_delta` quality gate in `pre_steps`. It compares against the row
+  count taken before the threads run, so it only ever worked in `post_steps`.
+  Move it there, or use `check: row_count` for absolute bounds in a pre-step.
+- A rename step that uses a column set no visible scope defines.
+
+Messages from these checks no longer start with `Value error, `.
+
+A project that defines a column set on its loom no longer fails validation.
+weevr-core loads each weave on its own, so the weave can't see the loom's set;
+when a loom that references the weave defines the set, `weevr validate`
+reports a **warning** on the weave naming the loom. With no such loom it stays
+an error. `--strict` (and `weevr deploy --strict-validation`) turns this
+warning into an error, so CI runs that use it fail on a project that keeps
+column sets on a loom. Move the set to the weave to keep them passing.
+
 ## Stricter validation with weevr-core 1.20.5
 
 The CLI now requires weevr-core 1.20.5 or later. Rules added in weevr-core

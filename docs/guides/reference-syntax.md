@@ -134,6 +134,24 @@ These are reported on the weave file, or on the thread file for per-thread
 problems. `weevr list --format dag` shows the plan the engine builds when a
 weave passes.
 
+## Column sets from a loom
+
+A weave is validated on its own, so it can't see a column set defined on the
+loom that runs it. When a loom in the project references the weave and
+defines the set, `weevr validate` reports a **warning** on the weave naming
+that loom: the set comes from the loom, so the weave can't run by itself.
+Validate the loom to check the weave with the set in place. When no such loom
+defines the set, it is an error, as it is outside a project, where there are
+no looms to look in. A loom excluded by `.weevr/ignore` or `.weevrignore`
+doesn't count, since it isn't deployed.
+
+`--strict` treats this warning as an error. To validate a project like this
+with `--strict`, define the column set on the weave instead.
+
+Validating a thread file on its own doesn't check the column sets or source
+lookups it uses, because they may come from a weave or loom. Validate the
+weave or loom, or run `weevr validate` with no path, to check them.
+
 ## Variables and parameters
 
 References to `${param.x}`, `${env.X}`, and other variables are resolved
