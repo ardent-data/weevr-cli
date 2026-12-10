@@ -1,7 +1,7 @@
 {
     "name": "weevr-cli",
 
-    "image": "mcr.microsoft.com/devcontainers/python:3.11",
+    "image": "mcr.microsoft.com/devcontainers/python:3.12",
 
     // Rootless podman maps the host user to container root by default, so the
     // workspace bind mount appears owned by root and vscode (UID 1000) can only
