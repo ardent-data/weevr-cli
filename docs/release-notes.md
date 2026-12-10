@@ -13,12 +13,13 @@ early; it is not ready for production projects.
 - **Known not to work yet** with weevr 2.0 documents: `weevr validate`, the
   plan checks it runs, `weevr list --format dag`, the templates `weevr init`
   and `weevr new` write (they are 1.x documents), and pre-deploy validation in
-  `weevr deploy` (use `--skip-validation`). Support lands in later alphas.
+  `weevr deploy` (use `--skip-validation`). The example files from
+  `weevr init --examples` are 1.x documents too. Support lands in later alphas.
 
 weevr-cli 2.0.x continues for weevr 1.x on Python 3.11, released from the
 `2.x` branch.
 
-## Validation with weevr-core 1.21
+## 2.0.4 — Validation with weevr-core 1.21
 
 The CLI now requires weevr-core 1.21.2 or later. weevr-core 1.21 checks more
 at load time, so `weevr validate` may report errors it didn't before:
@@ -38,7 +39,7 @@ an error. `--strict` (and `weevr deploy --strict-validation`) turns this
 warning into an error, so CI runs that use it fail on a project that keeps
 column sets on a loom. Move the set to the weave to keep them passing.
 
-## Stricter validation with weevr-core 1.20.5
+## 2.0.3 — Stricter validation with weevr-core 1.20.5
 
 The CLI now requires weevr-core 1.20.5 or later. Rules added in weevr-core
 1.20.4 make these configs fail to load, so a project that passed

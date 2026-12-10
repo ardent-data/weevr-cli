@@ -41,7 +41,9 @@ Two lines are maintained:
 - **`2.x`** — weevr-cli 2.0.x on weevr-core 1.x, fixes only. Branch from `2.x` and open the PR
   against `2.x` for a fix 2.0.x users need; if it applies to `main` too, open a second PR there.
 
-Each branch releases itself: merging into it opens that line's release PR.
+Each branch releases itself: merging into it opens that line's release PR. `main` releases
+`3.0.0-alpha.N` pre-releases; `2.x` releases 2.0.x. The docs site deploys only from `2.x` until
+3.0 is final.
 
 ### 2. Make your changes
 
@@ -75,7 +77,7 @@ The `-s` flag adds a `Signed-off-by` line for the [Developer Certificate of Orig
 
 ### 5. Open a pull request
 
-Push your branch and open a PR against `main`. Use the PR template — it includes a checklist.
+Push your branch and open a PR against `main` (or `2.x` for a 2.0.x fix). Use the PR template — it includes a checklist.
 
 ## Code Style
 
@@ -120,7 +122,7 @@ The project uses pyright in standard mode. All functions require type annotation
 
 ## Merge Strategy
 
-PRs are squash-merged into `main`. The PR title becomes the commit message, so Conventional Commit formatting in the title is important for changelog generation.
+PRs are squash-merged into their target branch. The PR title becomes the commit message, so Conventional Commit formatting in the title is important for changelog generation.
 
 ## DCO Sign-Off
 
