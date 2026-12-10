@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.4](https://github.com/ardent-data/weevr-cli/compare/weevr-cli-v2.0.3...weevr-cli-v2.0.4) (2026-12-10)
+
+
+### Bug Fixes
+
+* **validate:** handle weevr-core 1.21 column sets and messages ([#75](https://github.com/ardent-data/weevr-cli/issues/75)) ([067f372](https://github.com/ardent-data/weevr-cli/commit/067f37260edef8b0ed35f5b9d7beac1e9c95fdb4))
+
 ## [2.0.3](https://github.com/ardent-data/weevr-cli/compare/weevr-cli-v2.0.2...weevr-cli-v2.0.3) (2026-11-01)
 
 
