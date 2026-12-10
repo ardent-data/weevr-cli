@@ -1,5 +1,16 @@
 # Changelog
 
+## [3.0.0-alpha.1](https://github.com/ardent-data/weevr-cli/compare/weevr-cli-v2.0.4...weevr-cli-v3.0.0-alpha.1) (2026-12-10)
+
+
+### ⚠ BREAKING CHANGES
+
+* **deps:** move to weevr-core 2.x and Python 3.12 ([#78](https://github.com/ardent-data/weevr-cli/issues/78))
+
+### Features
+
+* **deps:** move to weevr-core 2.x and Python 3.12 ([#78](https://github.com/ardent-data/weevr-cli/issues/78)) ([eef8d63](https://github.com/ardent-data/weevr-cli/commit/eef8d6324525a4ca431301c3da55d5dcd029525d))
+
 ## [2.0.4](https://github.com/ardent-data/weevr-cli/compare/weevr-cli-v2.0.3...weevr-cli-v2.0.4) (2026-12-10)
 
 
