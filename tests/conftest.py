@@ -102,6 +102,9 @@ def _is_full_run(config: pytest.Config) -> bool:
         and not option.markexpr
         and not option.deselect
         and not option.lf
+        and not option.ignore
+        and not option.ignore_glob
+        and not option.stepwise
     )
 
 
