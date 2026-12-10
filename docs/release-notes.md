@@ -1,5 +1,23 @@
 # Release Notes
 
+## 3.0.0-alpha.1 (pre-release)
+
+The first pre-release of weevr-cli 3.0, built on the weevr 2.0 pre-release
+(weevr-core `2.0.0a3`). It is published so weevr 2.0 can be tried with the CLI
+early; it is not ready for production projects.
+
+- **Python 3.12 or later.** Python 3.11 is no longer supported on this line.
+- **Install explicitly:** `pip install --pre weevr-cli`, or pin
+  `weevr-cli==3.0.0a1`. Without `--pre`, pip on Python 3.12+ picks an old 1.x
+  release instead.
+- **Known not to work yet** with weevr 2.0 documents: `weevr validate`, the
+  plan checks it runs, `weevr list --format dag`, the templates `weevr init`
+  and `weevr new` write (they are 1.x documents), and pre-deploy validation in
+  `weevr deploy` (use `--skip-validation`). Support lands in later alphas.
+
+weevr-cli 2.0.x continues for weevr 1.x on Python 3.11, released from the
+`2.x` branch.
+
 ## Validation with weevr-core 1.21
 
 The CLI now requires weevr-core 1.21.2 or later. weevr-core 1.21 checks more

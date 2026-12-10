@@ -34,6 +34,11 @@ pipx install weevr-cli
 pip install weevr-cli
 ```
 
+The stable release is weevr-cli 2.0.x, for weevr 1.x on Python 3.11. weevr-cli 3.0 is in
+pre-release for weevr 2.0 and needs Python 3.12 or later; install it with
+`pip install --pre weevr-cli` (or `uv tool install --prerelease allow weevr-cli`). See the
+[release notes](https://github.com/ardent-data/weevr-cli/blob/main/docs/release-notes.md) for what works in the current alpha.
+
 ## Quick Start
 
 ```bash
@@ -53,7 +58,8 @@ The CLI reads `.weevr/cli.yaml` for deploy targets. See the [Configuration Refer
 
 ## Requirements
 
-- Python 3.11 (matches Fabric Runtime 1.3)
+- Python 3.11 for weevr-cli 2.0.x (matches Fabric Runtime 1.3); Python 3.12 or later for the 3.0
+  pre-releases
 - Azure CLI (`az login`) or equivalent credential for deploy/status commands
 
 ## Development
