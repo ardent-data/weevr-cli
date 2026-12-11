@@ -73,9 +73,10 @@ def locate_project(start: Path | None = None) -> ProjectLocation:
     Returns:
         ``Root``, ``V1Layout`` or ``NotFound``. Never raises.
     """
-    try:
-        from weevr.config import LocalConfigLocation, find_project_root
+    # Imported here: weevr-core is slow to import and every command runs this.
+    from weevr.config import LocalConfigLocation, find_project_root
 
+    try:
         current = (start if start is not None else Path.cwd()).resolve()
         found = find_project_root(LocalConfigLocation(current))
         root = found.path.resolve() if isinstance(found, LocalConfigLocation) else None
@@ -87,7 +88,8 @@ def locate_project(start: Path | None = None) -> ProjectLocation:
             if parent == current:
                 break
             current = parent
-    except (OSError, ValueError):
+    except (OSError, RuntimeError, ValueError):
+        # RuntimeError: a symlink loop on Python 3.12 (OSError from 3.13).
         return NotFound()
 
     return Root(root) if root is not None else NotFound()

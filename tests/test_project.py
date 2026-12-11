@@ -127,3 +127,9 @@ def test_project_error_not_found() -> None:
 def test_v1_message_names_migrate_and_2x() -> None:
     assert "weevr migrate" in V1_PROJECT_MESSAGE
     assert "2.0.x" in V1_PROJECT_MESSAGE
+
+
+def test_symlink_loop_never_raises(tmp_path: Path) -> None:
+    (tmp_path / "a").symlink_to(tmp_path / "b")
+    (tmp_path / "b").symlink_to(tmp_path / "a")
+    assert locate_project(tmp_path / "a") == NotFound()
