@@ -90,6 +90,31 @@ class TestStatusProjectFolder:
             assert folder in target_arg.base_directory
 
 
+class TestStatusLoadNote:
+    def test_weevr_folder_has_no_note(self, mock_azure: MagicMock) -> None:
+        result = runner.invoke(app, ["status"], catch_exceptions=False)
+        assert result.exit_code == 0, result.output
+        assert "Context(spark," not in result.output
+
+    def test_plain_folder_gets_load_note(
+        self, mock_azure: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.chdir(_setup_project(tmp_path, "test_project"))
+        result = runner.invoke(app, ["status"], catch_exceptions=False)
+        assert result.exit_code == 0, result.output
+        assert "Context(spark," in result.output
+        assert "/lakehouse/default/Files/weevr/test/test_project" in result.output
+
+    def test_json_has_no_load_note(
+        self, mock_azure: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.chdir(_setup_project(tmp_path, "test_project"))
+        result = runner.invoke(app, ["--json", "status"], catch_exceptions=False)
+        assert result.exit_code == 0, result.output
+        json.loads(result.output)
+        assert "Context(spark," not in result.output
+
+
 class TestStatusDiffSymbols:
     """EC-001: Colored diff symbols for each status."""
 

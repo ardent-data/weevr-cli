@@ -103,6 +103,21 @@ class DeployTarget:
         parts = [p for p in (self.path_prefix, self.project_folder) if p]
         return "/".join(parts) if parts else "(root)"
 
+    @property
+    def loads_by_name(self) -> bool:
+        """Whether weevr can find the deployed project by name.
+
+        weevr looks a project name up as ``Files/<name>.weevr``, so a project
+        folder without the ``.weevr`` suffix can only be loaded by its path.
+        """
+        return not self.project_folder or self.project_folder.endswith(".weevr")
+
+    @property
+    def notebook_path(self) -> str:
+        """The project's path in a notebook that has this lakehouse as its default."""
+        parts = [p for p in (self.path_prefix, self.project_folder) if p]
+        return "/".join(["/lakehouse/default/Files", *parts])
+
 
 @dataclass
 class RemoteFile:

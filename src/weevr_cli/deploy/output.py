@@ -34,6 +34,21 @@ def render_target_header(target: DeployTarget, console: Console) -> None:
         f"  lakehouse={lakehouse}"
         f"  path={target.remote_subpath}"
     )
+    render_load_note(target, console)
+
+
+def render_load_note(target: DeployTarget, console: Console) -> None:
+    """Tell the user how to load a project weevr can't find by name."""
+    if target.loads_by_name:
+        return
+    console.print(
+        "[yellow]Note:[/yellow] weevr finds a project by name only in a folder ending in"
+        " .weevr. Load this one by path, with this lakehouse as the notebook's default:"
+        f' Context(spark, "{target.notebook_path}"); or rename the folder to'
+        f" {target.project_folder}.weevr.",
+        highlight=False,
+        soft_wrap=True,
+    )
 
 
 def render_dry_run(plan: DeployPlan, *, json_mode: bool, console: Console) -> None:
