@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.helpers import write_weevr_yaml
 from weevr_cli.config import TargetConfig, WeevrConfig
 from weevr_cli.deploy.target import (
     TargetError,
@@ -150,28 +151,11 @@ class TestResolveTarget:
 
 
 class TestResolveDeployContext:
-    def test_sets_project_folder_from_root(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        proj = tmp_path / "datalake.weevr"
-        proj.mkdir()
-        weevr_dir = proj / ".weevr"
-        weevr_dir.mkdir()
-        (weevr_dir / "cli.yaml").write_text(
-            f"targets:\n  dev:\n    workspace_id: '{VALID_UUID}'\n"
-            f"    lakehouse_id: '{VALID_UUID_2}'\n"
-        )
-        monkeypatch.chdir(proj)
-        config = _config()
-        ctx = resolve_deploy_context(config)
-        assert ctx.target.project_folder == "datalake.weevr"
+    @pytest.mark.parametrize("folder", ["datalake.weevr", "datalake"])
+    def test_sets_project_folder_from_root(self, tmp_path: Path, folder: str) -> None:
+        proj = tmp_path / folder
+        write_weevr_yaml(proj)
+        ctx = resolve_deploy_context(_config(), proj)
+        assert ctx.target.project_folder == folder
         assert ctx.project_root == proj
-        assert "datalake.weevr" in ctx.target.base_directory
-
-    def test_raises_when_no_project_root(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.chdir(tmp_path)
-        config = _config()
-        with pytest.raises(TargetError, match="No weevr project found"):
-            resolve_deploy_context(config)
+        assert folder in ctx.target.base_directory

@@ -10,6 +10,7 @@ import yaml
 from rich.console import Console
 from typer.testing import CliRunner
 
+from tests.helpers import write_weevr_yaml
 from weevr_cli.cli import app
 from weevr_cli.listing.dag import DagError, build_weave_plans, render_dag, render_dag_json
 from weevr_cli.listing.graph import build_dependency_graph
@@ -33,7 +34,8 @@ def _write(path: Path, data: dict) -> None:  # type: ignore[type-arg]
 def _make_project(tmp_path: Path) -> Path:
     """Weave with a -> b, a -> c (inferred), and c -> d (explicit)."""
     project = tmp_path / "test.weevr"
-    (project / ".weevr").mkdir(parents=True)
+    write_weevr_yaml(project)
+    (project / ".weevr").mkdir()
     (project / ".weevr" / "cli.yaml").write_text(
         yaml.dump({"targets": {"dev": {"workspace_id": "ws-1", "lakehouse_id": "lh-1"}}})
     )

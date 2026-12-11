@@ -10,6 +10,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from typer.testing import CliRunner
 
+from tests.helpers import write_weevr_yaml
 from weevr_cli.cli import app
 from weevr_cli.deploy.models import RemoteFile
 
@@ -26,7 +27,7 @@ def _setup_project(
 ) -> Path:
     """Create a minimal weevr project with config and chdir into it."""
     proj = tmp_path / "test-project.weevr"
-    proj.mkdir()
+    write_weevr_yaml(proj)
     weevr_dir = proj / ".weevr"
     weevr_dir.mkdir()
     (weevr_dir / "cli.yaml").write_text(

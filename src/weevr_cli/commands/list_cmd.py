@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from weevr_cli.config import find_project_root
+from pathlib import Path
+
 from weevr_cli.ignore import (
     deploy_ignore_deprecation_message,
     has_deploy_ignore,
@@ -17,26 +18,17 @@ from weevr_cli.state import AppState
 from weevr_cli.validation.engine import silence_weevr_logging
 
 
-def run_list(*, format: str, state: AppState) -> None:
+def run_list(*, format: str, project_root: Path, state: AppState) -> None:
     """Execute the list command.
 
     Args:
         format: Output format — "tree", "table", or "dag".
+        project_root: The project root (the folder holding weevr.yaml).
         state: Application state.
 
     Raises:
         SystemExit: On errors.
     """
-    project_root = find_project_root()
-    if project_root is None:
-        print_error(
-            "No weevr project found. Run 'weevr init' to create one.",
-            "config_not_found",
-            json_mode=state.json_mode,
-            console=state.console,
-        )
-        raise SystemExit(1)
-
     if has_deploy_ignore(project_root) and not state.json_mode:
         state.console.print(f"[yellow]{deploy_ignore_deprecation_message()}[/yellow]")
     ignore_spec = load_combined_ignore(project_root, include_deploy=False)

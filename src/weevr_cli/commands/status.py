@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from weevr_cli.commands.status_models import (
     actions_to_status_entries,
     aggregate_non_weevr,
@@ -36,6 +38,7 @@ def run_status(
     path_prefix: str | None,
     exit_code: bool,
     verbose: bool,
+    project_root: Path,
     state: AppState,
 ) -> None:
     """Execute the status command.
@@ -48,6 +51,7 @@ def run_status(
         path_prefix: Override path prefix.
         exit_code: If True, exit 1 when differences exist.
         verbose: If True, show all files including non-weevr.
+        project_root: The project root (the folder holding weevr.yaml).
         state: Application state.
 
     Raises:
@@ -67,6 +71,7 @@ def run_status(
     try:
         ctx = resolve_deploy_context(
             config,
+            project_root,
             target_name=target_name,
             workspace_id=workspace_id,
             lakehouse_id=lakehouse_id,
@@ -78,7 +83,6 @@ def run_status(
         raise SystemExit(1) from exc
 
     target = ctx.target
-    project_root = ctx.project_root
 
     # 2. Display target header
     if not state.json_mode:

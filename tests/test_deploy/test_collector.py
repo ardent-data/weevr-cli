@@ -5,6 +5,7 @@ from pathlib import Path
 import pathspec
 import pytest
 
+from tests.helpers import write_weevr_yaml
 from weevr_cli.deploy.collector import collect_local_files, compute_md5
 
 
@@ -14,6 +15,7 @@ def _empty_spec() -> pathspec.PathSpec:
 
 def _setup_project(tmp_path: Path) -> Path:
     """Create a minimal weevr project structure."""
+    write_weevr_yaml(tmp_path)
     weevr_dir = tmp_path / ".weevr"
     weevr_dir.mkdir()
     (weevr_dir / "cli.yaml").write_text("targets: {}")

@@ -10,6 +10,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from typer.testing import CliRunner
 
+from tests.helpers import write_weevr_yaml
 from weevr_cli.cli import app
 from weevr_cli.deploy.collector import compute_md5
 from weevr_cli.deploy.models import RemoteFile
@@ -20,10 +21,10 @@ VALID_UUID_1 = "11111111-1111-1111-1111-111111111111"
 VALID_UUID_2 = "22222222-2222-2222-2222-222222222222"
 
 
-def _setup_project(tmp_path: Path) -> Path:
+def _setup_project(tmp_path: Path, folder: str = "test-project.weevr") -> Path:
     """Create a minimal weevr project with config."""
-    proj = tmp_path / "test-project.weevr"
-    proj.mkdir()
+    proj = tmp_path / folder
+    write_weevr_yaml(proj)
     weevr_dir = proj / ".weevr"
     weevr_dir.mkdir()
     (weevr_dir / "cli.yaml").write_text(
@@ -65,12 +66,13 @@ def mock_azure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generator[Mag
 
 
 class TestStatusProjectFolder:
+    @pytest.mark.parametrize("folder", ["test-project.weevr", "test_project"])
     def test_project_folder_in_target(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, folder: str
     ) -> None:
-        """OneLakeClient receives a target with project_folder set."""
-        proj = _setup_project(tmp_path)
-        monkeypatch.chdir(proj)
+        """OneLakeClient receives a target whose project_folder is the root's name."""
+        proj = _setup_project(tmp_path, folder)
+        monkeypatch.chdir(proj / "threads")
         with (
             patch(
                 "weevr_cli.state.AppState.credential",
@@ -84,8 +86,8 @@ class TestStatusProjectFolder:
             result = runner.invoke(app, ["status"], catch_exceptions=False)
             assert result.exit_code == 0, result.output
             target_arg = mock_cls.call_args[0][0]
-            assert target_arg.project_folder == "test-project.weevr"
-            assert "test-project.weevr" in target_arg.base_directory
+            assert target_arg.project_folder == folder
+            assert folder in target_arg.base_directory
 
 
 class TestStatusDiffSymbols:
@@ -200,7 +202,9 @@ class TestStatusExitCode:
         md5_thread = compute_md5(Path("threads/orders.thread"))
         md5_weave = compute_md5(Path("weaves/customer.weave"))
         md5_csv = compute_md5(Path("data.csv"))
+        md5_project = compute_md5(Path("weevr.yaml"))
         mock_azure.list_files.return_value = [
+            RemoteFile("weevr.yaml", Path("weevr.yaml").stat().st_size, md5_project),
             RemoteFile(
                 "threads/orders.thread", Path("threads/orders.thread").stat().st_size, md5_thread
             ),

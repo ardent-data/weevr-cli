@@ -10,7 +10,6 @@ import yaml
 from rich.table import Table
 from weevr.config.parser import TYPED_EXTENSIONS
 
-from weevr_cli.config import WEEVR_PROJECT_EXT, find_project_root
 from weevr_cli.ignore import (
     deploy_ignore_deprecation_message,
     has_deploy_ignore,
@@ -64,20 +63,6 @@ def _find_weevr_files(
         files = filtered
 
     return sorted(files)
-
-
-def _determine_project_root() -> Path | None:
-    """Determine the .weevr project root for ref resolution.
-
-    Resolution order:
-    1. If cwd name ends with .weevr, use cwd.
-    2. Walk up via find_project_root().
-    3. None (no project root found).
-    """
-    cwd = Path.cwd()
-    if cwd.name.endswith(WEEVR_PROJECT_EXT):
-        return cwd
-    return find_project_root()
 
 
 def _parse_file(path: Path) -> dict[str, Any] | None:
@@ -157,6 +142,7 @@ def run_validate(
     path: str | None,
     *,
     strict: bool,
+    project_root: Path | None,
     state: AppState,
 ) -> None:
     """Execute the validate command.
@@ -164,13 +150,14 @@ def run_validate(
     Args:
         path: Optional file or directory to validate.
         strict: Whether to treat warnings as errors.
+        project_root: The project root, or None when validating an explicit
+            path outside any project.
         state: Application state.
 
     Raises:
         SystemExit: With code 1 on validation errors or no files found.
     """
     silence_weevr_logging()
-    project_root = _determine_project_root()
     if project_root is not None:
         project_root = project_root.resolve()
 

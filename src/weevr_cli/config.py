@@ -150,26 +150,3 @@ def load_config(path: Path) -> WeevrConfig:
         )
 
     return WeevrConfig.from_dict(data)
-
-
-def find_project_root(start: Path | None = None) -> Path | None:
-    """Find the weevr project root directory.
-
-    A weevr project root is a directory whose name ends with .weevr
-    and contains a .weevr/cli.yaml configuration file. Walks up from
-    the start directory checking each ancestor.
-
-    Args:
-        start: Directory to start searching from. Defaults to cwd.
-
-    Returns:
-        The project root directory, or None if not found.
-    """
-    current = (start or Path.cwd()).resolve()
-    while True:
-        if current.name.endswith(WEEVR_PROJECT_EXT) and (current / ".weevr" / "cli.yaml").is_file():
-            return current
-        parent = current.parent
-        if parent == current:
-            return None
-        current = parent

@@ -9,6 +9,7 @@ import pytest
 import yaml
 from typer.testing import CliRunner
 
+from tests.helpers import write_weevr_yaml
 from weevr_cli.cli import app
 
 runner = CliRunner()
@@ -17,7 +18,7 @@ runner = CliRunner()
 def _make_project(root: Path) -> Path:
     """Create a minimal weevr project structure."""
     project = root / "test.weevr"
-    project.mkdir()
+    write_weevr_yaml(project)
     (project / ".weevr").mkdir()
     (project / ".weevr" / "cli.yaml").write_text(
         yaml.dump({"targets": {"dev": {"workspace_id": "ws-1", "lakehouse_id": "lh-1"}}})

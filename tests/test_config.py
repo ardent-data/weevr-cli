@@ -9,7 +9,6 @@ from weevr_cli.config import (
     ConfigError,
     TargetConfig,
     WeevrConfig,
-    find_project_root,
     load_config,
 )
 
@@ -164,28 +163,6 @@ def test_parse_malformed_yaml(tmp_path: Path) -> None:
         load_config(config_file)
 
     assert exc_info.value.code == "config_invalid"
-
-
-def test_find_project_root(tmp_path: Path) -> None:
-    project = tmp_path / "my-project.weevr"
-    project.mkdir()
-    weevr_dir = project / ".weevr"
-    weevr_dir.mkdir()
-    (weevr_dir / "cli.yaml").write_text("targets: {}")
-
-    nested = project / "staging" / "deep"
-    nested.mkdir(parents=True)
-
-    root = find_project_root(nested)
-    assert root == project
-
-
-def test_find_project_root_not_found(tmp_path: Path) -> None:
-    empty = tmp_path / "empty"
-    empty.mkdir()
-
-    root = find_project_root(empty)
-    assert root is None
 
 
 _TARGETS = {"dev": {"workspace_id": "ws-111", "lakehouse_id": "lh-222"}}

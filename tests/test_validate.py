@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
+from tests.helpers import write_weevr_yaml
 from weevr_cli.cli import app
 
 runner = CliRunner()
@@ -25,7 +26,7 @@ _LOOM = 'config_version: "1.0"\nweaves:\n  - ref: staging.weave\n'
 def _make_project(tmp_path: Path, files: dict[str, str] | None = None) -> Path:
     """Create a .weevr project with optional files."""
     project = tmp_path / "test.weevr"
-    project.mkdir()
+    write_weevr_yaml(project)
     weevr_dir = project / ".weevr"
     weevr_dir.mkdir()
     if files:

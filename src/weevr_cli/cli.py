@@ -4,14 +4,16 @@ from __future__ import annotations
 
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as package_version
+from pathlib import Path
 
 import typer
 
 from weevr_cli import __version__
 from weevr_cli.commands.plugins_cmd import plugins_app
-from weevr_cli.config import ConfigError, find_project_root, load_config
+from weevr_cli.config import ConfigError, load_config
 from weevr_cli.output import create_console, print_error, print_json
 from weevr_cli.plugins.discovery import discover_and_mount_plugins
+from weevr_cli.project import NotFound, Root, V1Layout, locate_project, project_error
 from weevr_cli.state import AppState
 
 app = typer.Typer(
@@ -58,17 +60,52 @@ def main(
     """Weevr CLI — manage weevr projects from your terminal."""
     console = create_console(json_mode=json)
 
+    # Runs before every command, so nothing here may fail: problems are kept on
+    # the state and reported by the commands that need a project.
+    project = locate_project()
     config = None
     config_error: ConfigError | None = None
-    project_root = find_project_root()
-    if project_root is not None:
-        config_path = project_root / ".weevr" / "cli.yaml"
-        try:
-            config = load_config(config_path)
-        except ConfigError as exc:
-            config_error = exc
+    if isinstance(project, Root):
+        config_path = project.path / ".weevr" / "cli.yaml"
+        if config_path.is_file():
+            try:
+                config = load_config(config_path)
+            except ConfigError as exc:
+                config_error = exc
 
-    ctx.obj = AppState(console=console, config=config, json_mode=json, config_error=config_error)
+    ctx.obj = AppState(
+        console=console,
+        config=config,
+        json_mode=json,
+        config_error=config_error,
+        project=project,
+    )
+
+
+def _project_error_exit(state: AppState, location: V1Layout | NotFound) -> typer.Exit:
+    """Report why there is no usable project and return the exit to raise."""
+    message, code = project_error(location)
+    print_error(message, code, json_mode=state.json_mode, console=state.console)
+    return typer.Exit(code=1)
+
+
+def require_project(ctx: typer.Context) -> Path:
+    """Get the project root, failing outside a weevr 2.0 project.
+
+    Args:
+        ctx: Typer context with AppState in obj.
+
+    Returns:
+        The project root (the folder holding weevr.yaml).
+
+    Raises:
+        typer.Exit: In a weevr 1.x layout (v1_project) or with no project
+            (config_not_found).
+    """
+    state: AppState = ctx.obj
+    if isinstance(state.project, Root):
+        return state.project.path
+    raise _project_error_exit(state, state.project)
 
 
 def require_config(ctx: typer.Context) -> AppState:
@@ -81,8 +118,9 @@ def require_config(ctx: typer.Context) -> AppState:
         AppState with a guaranteed non-None config.
 
     Raises:
-        typer.Exit: If no config is available.
+        typer.Exit: Outside a project, or if no config is available.
     """
+    root = require_project(ctx)
     state: AppState = ctx.obj
     if state.config_error is not None:
         print_error(
@@ -94,8 +132,7 @@ def require_config(ctx: typer.Context) -> AppState:
         raise typer.Exit(code=1)
     if state.config is None:
         print_error(
-            "No weevr project found. Run 'weevr init' to create one, "
-            "or run this command from within a weevr project directory.",
+            f"No .weevr/cli.yaml in the project at {root}; it defines the deploy targets.",
             "config_not_found",
             json_mode=state.json_mode,
             console=state.console,
@@ -148,8 +185,15 @@ def validate(
     from weevr_cli.commands.validate import run_validate
 
     state: AppState = ctx.obj
+    # A file or folder named explicitly can be validated outside any project.
+    if path is None:
+        project_root: Path | None = require_project(ctx)
+    elif isinstance(state.project, V1Layout):
+        raise _project_error_exit(state, state.project)
+    else:
+        project_root = state.project.path if isinstance(state.project, Root) else None
     try:
-        run_validate(path, strict=strict, state=state)
+        run_validate(path, strict=strict, state=state, project_root=project_root)
     except SystemExit as exc:
         raise typer.Exit(code=int(exc.code) if exc.code is not None else 1) from exc
 
@@ -187,6 +231,7 @@ def deploy(
     from weevr_cli.commands.deploy import run_deploy
 
     state = require_config(ctx)
+    project_root = require_project(ctx)
     try:
         run_deploy(
             paths=paths,
@@ -202,6 +247,7 @@ def deploy(
             skip_validation=skip_validation,
             strict_validation=strict_validation,
             force=force,
+            project_root=project_root,
             state=state,
         )
     except SystemExit as exc:
@@ -229,6 +275,7 @@ def status(
     from weevr_cli.commands.status import run_status
 
     state = require_config(ctx)
+    project_root = require_project(ctx)
     try:
         run_status(
             target_name=target,
@@ -238,6 +285,7 @@ def status(
             path_prefix=path_prefix,
             exit_code=exit_code,
             verbose=verbose,
+            project_root=project_root,
             state=state,
         )
     except SystemExit as exc:
@@ -254,9 +302,10 @@ def list_cmd(
     """Display project structure and dependency relationships."""
     from weevr_cli.commands.list_cmd import run_list
 
+    project_root = require_project(ctx)
     state: AppState = ctx.obj
     try:
-        run_list(format=format, state=state)
+        run_list(format=format, project_root=project_root, state=state)
     except SystemExit as exc:
         raise typer.Exit(code=int(exc.code) if exc.code is not None else 1) from exc
 

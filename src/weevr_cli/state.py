@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from rich.console import Console
 
 from weevr_cli.config import ConfigError, WeevrConfig
+from weevr_cli.project import NotFound, ProjectLocation
 
 if TYPE_CHECKING:
     from azure.core.credentials import TokenCredential
@@ -38,12 +39,15 @@ class AppState:
         config: Parsed project config, or None if outside a project.
         json_mode: Whether JSON output is active.
         config_error: Deferred config loading error, surfaced by require_config.
+        project: Where the command runs: a project root, a weevr 1.x layout, or
+            no project. Surfaced by require_project.
     """
 
     console: Console
     config: WeevrConfig | None
     json_mode: bool
     config_error: ConfigError | None = field(default=None)
+    project: ProjectLocation = field(default_factory=NotFound)
     _credential: TokenCredential | None = field(default=None, repr=False)
 
     @property
