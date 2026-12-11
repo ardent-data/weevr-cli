@@ -15,7 +15,8 @@ _THREAD_TEMPLATE = """\
 # A thread defines a data source and its transformations.
 # See: https://ardent-data.github.io/weevr/latest/tutorials/your-first-loom/
 
-config_version: "1.0"
+kind: thread
+config_version: "2.0"
 
 sources:
   {name}:
@@ -48,7 +49,8 @@ _WEAVE_TEMPLATE = """\
 # A weave orchestrates one or more threads.
 # See: https://ardent-data.github.io/weevr/latest/tutorials/your-first-loom/
 
-config_version: "1.0"
+kind: weave
+config_version: "2.0"
 
 # threads:
 #   - ref: staging/stg_example.thread
@@ -60,7 +62,8 @@ _LOOM_TEMPLATE = """\
 # A loom orchestrates one or more weaves.
 # See: https://ardent-data.github.io/weevr/latest/tutorials/your-first-loom/
 
-config_version: "1.0"
+kind: loom
+config_version: "2.0"
 
 # weaves:
 #   - ref: staging.weave
@@ -72,7 +75,8 @@ _WARP_TEMPLATE = """\
 # A warp defines a target table schema contract.
 # See: https://ardent-data.github.io/weevr/latest/reference/warp/
 
-config_version: "1.0"
+kind: warp
+config_version: "2.0"
 
 columns:
   - name: id
@@ -101,7 +105,8 @@ _TEMPLATES: dict[str, str] = {
 # Based on the weevr getting-started tutorial patterns.
 
 _EXAMPLE_THREAD = """\
-config_version: "1.0"
+kind: thread
+config_version: "2.0"
 
 sources:
   raw_customers:
@@ -136,14 +141,16 @@ write:
 """
 
 _EXAMPLE_WEAVE = """\
-config_version: "1.0"
+kind: weave
+config_version: "2.0"
 
 threads:
   - ref: staging/stg_customers.thread
 """
 
 _EXAMPLE_LOOM = """\
-config_version: "1.0"
+kind: loom
+config_version: "2.0"
 
 weaves:
   - ref: staging.weave
