@@ -370,3 +370,28 @@ def test_init_example_write_failure_is_reported(
     assert result.exit_code == 1
     assert "filesystem_error" in result.output
     assert result.exception is None or isinstance(result.exception, SystemExit)
+
+
+def test_init_failure_keeps_files_that_existed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path / "ex"
+    folder.mkdir()
+    (folder / "staging").mkdir()
+    (folder / "staging" / "stg_customers.thread").write_text("mine\n")
+    monkeypatch.chdir(folder)
+
+    real_write_text = Path.write_text
+
+    def failing_write_text(self: Path, *args: object, **kwargs: object) -> int:
+        if self.name == "daily.loom":
+            raise OSError("disk full")
+        return real_write_text(self, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "write_text", failing_write_text)
+    result = runner.invoke(app, ["--json", "init", ".", "--examples"])
+
+    assert result.exit_code == 1
+    assert "filesystem_error" in result.output
+    assert (folder / "staging" / "stg_customers.thread").read_text() == "mine\n"
+    assert not (folder / "weevr.yaml").exists()

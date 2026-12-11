@@ -98,17 +98,22 @@ def init_project(
 
     # Create every folder before writing any file, so a folder that can't be
     # created leaves no half-made project behind.
-    written: list[Path] = []
+    # On failure, files this run created are removed and files it overwrote
+    # get their previous content back.
+    previous: dict[Path, bytes | None] = {}
     try:
         for rel_path in files:
             (target / rel_path).parent.mkdir(parents=True, exist_ok=True)
         for rel_path, content in files.items():
             file_path = target / rel_path
+            previous[file_path] = file_path.read_bytes() if file_path.is_file() else None
             file_path.write_text(content, encoding="utf-8")
-            written.append(file_path)
     except OSError as exc:
-        for file_path in written:
-            file_path.unlink(missing_ok=True)
+        for file_path, old in previous.items():
+            if old is None:
+                file_path.unlink(missing_ok=True)
+            else:
+                file_path.write_bytes(old)
         print_error(
             f"Failed to create project: {exc}",
             "filesystem_error",
