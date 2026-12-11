@@ -9,7 +9,8 @@ optional.
 
 ## `.weevr/cli.yaml`
 
-This is the CLI's settings file, created by `weevr init`. It defines deploy targets. Without
+This is the CLI's settings file, created by `weevr init` (with its settings commented out).
+It defines deploy targets. A file with no settings counts as no file. Without
 it, `weevr status` and `weevr deploy` take the target from `--workspace-id` with
 `--lakehouse-id` or `--lakehouse-name`; with neither, they exit with the error code
 `no_target`.
@@ -71,7 +72,7 @@ Set a default so you don't need `--target` on every command:
 default_target: dev
 ```
 
-When no `--target` flag is provided and no `default_target` is set, commands that require a target exit with an error. You must specify `--target` or set `default_target` in `cli.yaml`.
+When no `--target` flag is provided and no `default_target` is set, `weevr status` and `weevr deploy` exit with the error code `no_target`. Pass `--target`, set `default_target` in `cli.yaml`, or give the target with `--workspace-id` and `--lakehouse-id` (or `--lakehouse-name`).
 
 ### Schema Settings (deprecated)
 

@@ -36,7 +36,8 @@ alone, like looms do.
 
 ```yaml
 # dim_customer.warp
-config_version: "1.0"
+kind: warp
+config_version: "2.0"
 
 columns:
   - name: customer_id
@@ -52,7 +53,8 @@ columns:
 
 ```yaml
 # dim_customer.warp
-config_version: "1.0"
+kind: warp
+config_version: "2.0"
 description: "Customer dimension — surrogate-keyed, business key on email."
 
 columns:

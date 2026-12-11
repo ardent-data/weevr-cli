@@ -11,7 +11,7 @@ at run time.
 A ref is a pointer from one weevr file to another:
 
 - A **weave** references one or more **threads** via `threads[].ref`.
-- A **loom** references one or more **weaves** via `weaves[].ref`, or by name.
+- A **loom** references one or more **weaves** via `weaves[].ref`.
 
 Refs always resolve **relative to the project root** — the directory that holds
 `weevr.yaml` (e.g. `my-project.weevr/`). They never reach outside the
@@ -26,7 +26,8 @@ slashes and the file's typed extension:
 
 ```yaml
 # staging.weave
-config_version: "1.0"
+kind: weave
+config_version: "2.0"
 threads:
   - ref: staging/stg_customers.thread
   - ref: staging/stg_orders.thread
@@ -34,7 +35,8 @@ threads:
 
 ```yaml
 # daily.loom
-config_version: "1.0"
+kind: loom
+config_version: "2.0"
 weaves:
   - ref: staging.weave
   - ref: curated/customer_dim.weave
@@ -44,21 +46,16 @@ Do not start a ref with `/` or use backslashes. A leading `/` is treated as an
 absolute path, which resolves outside the project and is rejected; a
 backslash is taken literally, so the file is not found.
 
-### Loom weaves by name
+### Loom weaves by name (weevr 1.x only)
 
-A loom can also name a weave instead of giving its path. The name resolves to
-`{name}.weave` at the project root:
+weevr 1.x let a loom name a weave (`- staging` or `- name: curated`) and
+resolved it to `{name}.weave`. weevr 2.0 loads nothing by naming convention:
+a loom entry is either a `ref:` or an inline weave body, and a bare name fails
+at load (`C313`). Write `ref: staging.weave` instead; `weevr migrate` will
+rewrite these entries when it ships.
 
-```yaml
-# daily.loom
-config_version: "1.0"
-weaves:
-  - staging            # -> staging.weave
-  - name: curated      # -> curated.weave
-```
-
-This applies to looms only. In a weave, a thread entry with only a `name` is
-an inline thread definition, not a reference to `{name}.thread`.
+In a weave, a thread entry with only a `name` is an inline thread definition,
+not a reference to `{name}.thread`.
 
 ## Error messages
 
