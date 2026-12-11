@@ -29,6 +29,16 @@ Deploy target: dev  workspace=<guid>  lakehouse=<guid>  path=weevr/my-project.we
 
 The `path=` field shows the effective remote location under `Files/` — that is, `<path_prefix>/<project_folder>` joined together (or `(root)` when neither is set). This is the directory weevr will list against the lakehouse and upload into. If something looks wrong about where your files are landing, this is the field to check first.
 
+When the project folder doesn't end in `.weevr`, a note follows the banner. weevr finds a
+project by name only in a `.weevr` folder, so the note gives the path to load this one with
+instead, for a notebook that has the lakehouse as its default:
+
+```
+Note: weevr finds a project by name only in a folder ending in .weevr. Load this one by path, with this lakehouse as the notebook's default: Context(spark, "/lakehouse/default/Files/weevr/my-project"); or rename the folder to my-project.weevr.
+```
+
+`weevr status` prints the same note under its target header.
+
 ## Full Overwrite
 
 Upload all files regardless of remote state:
