@@ -310,3 +310,63 @@ def test_init_filesystem_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
 
     assert result.exit_code == 1
     assert "filesystem_error" in result.output or "error" in result.output.lower()
+
+
+def test_init_keeps_existing_cli_yaml(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    folder = tmp_path / "plain"
+    (folder / ".weevr").mkdir(parents=True)
+    existing = "targets:\n  dev:\n    workspace_id: keep-me\n"
+    (folder / ".weevr" / "cli.yaml").write_text(existing)
+    monkeypatch.chdir(folder)
+
+    result = runner.invoke(app, ["--json", "init", "."])
+
+    assert result.exit_code == 0
+    assert (folder / ".weevr" / "cli.yaml").read_text() == existing
+    assert (folder / "weevr.yaml").is_file()
+    assert json.loads(result.output)["files"] == ["weevr.yaml"]
+
+
+def test_init_interactive_keeps_existing_cli_yaml(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path / "plain"
+    (folder / ".weevr").mkdir(parents=True)
+    existing = "targets:\n  dev:\n    workspace_id: keep-me\n"
+    (folder / ".weevr" / "cli.yaml").write_text(existing)
+    monkeypatch.chdir(folder)
+
+    # Only the project name is asked for; no target prompts follow.
+    result = runner.invoke(app, ["init", ".", "-i"], input="chosen\n")
+
+    assert result.exit_code == 0
+    assert (folder / ".weevr" / "cli.yaml").read_text() == existing
+    assert _project_doc(folder)["name"] == "chosen"
+
+
+def test_init_write_failure_leaves_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    folder = tmp_path / "blocked"
+    folder.mkdir()
+    (folder / ".weevr").write_text("a file where the folder should be")
+    monkeypatch.chdir(folder)
+
+    result = runner.invoke(app, ["--json", "init", "."])
+
+    assert result.exit_code == 1
+    assert "filesystem_error" in result.output
+    assert not (folder / "weevr.yaml").exists()
+
+
+def test_init_example_write_failure_is_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path / "ex"
+    folder.mkdir()
+    (folder / "staging").write_text("a file where the examples folder should be")
+    monkeypatch.chdir(folder)
+
+    result = runner.invoke(app, ["--json", "init", ".", "--examples"])
+
+    assert result.exit_code == 1
+    assert "filesystem_error" in result.output
+    assert result.exception is None or isinstance(result.exception, SystemExit)

@@ -75,24 +75,40 @@ def init_project(
             "invalid_project_name",
         )
 
+    # An existing cli.yaml holds the user's CLI settings: keep it as it is.
+    cli_yaml_path = target / ".weevr" / "cli.yaml"
+    keep_cli_yaml = cli_yaml_path.is_file()
+
     # Collect config from wizard or use template
+    cli_yaml_content: str | None = None
     if interactive:
-        wizard_name, cli_yaml_content = _run_wizard(state, project_name or default_name)
-        resolved_name = wizard_name
+        resolved_name, cli_yaml_content = _run_wizard(
+            state, project_name or default_name, ask_targets=not keep_cli_yaml
+        )
     else:
         resolved_name = project_name or default_name
-        cli_yaml_content = render_cli_yaml()
+        if not keep_cli_yaml:
+            cli_yaml_content = render_cli_yaml()
 
-    # Create project structure — only .weevr/cli.yaml by default
+    files: dict[str, str] = {PROJECT_FILE: render_project_yaml(resolved_name, uuid.uuid4())}
+    if cli_yaml_content is not None:
+        files[".weevr/cli.yaml"] = cli_yaml_content
+    if examples:
+        files.update(get_example_files())
+
+    # Create every folder before writing any file, so a folder that can't be
+    # created leaves no half-made project behind.
+    written: list[Path] = []
     try:
-        target.mkdir(parents=True, exist_ok=True)
-        target.joinpath(PROJECT_FILE).write_text(
-            render_project_yaml(resolved_name, uuid.uuid4()), encoding="utf-8"
-        )
-        weevr_dir = target / ".weevr"
-        weevr_dir.mkdir(exist_ok=True)
-        weevr_dir.joinpath("cli.yaml").write_text(cli_yaml_content, encoding="utf-8")
+        for rel_path in files:
+            (target / rel_path).parent.mkdir(parents=True, exist_ok=True)
+        for rel_path, content in files.items():
+            file_path = target / rel_path
+            file_path.write_text(content, encoding="utf-8")
+            written.append(file_path)
     except OSError as exc:
+        for file_path in written:
+            file_path.unlink(missing_ok=True)
         print_error(
             f"Failed to create project: {exc}",
             "filesystem_error",
@@ -101,16 +117,7 @@ def init_project(
         )
         raise SystemExit(1) from exc
 
-    created_files: list[str] = [PROJECT_FILE, ".weevr/cli.yaml"]
-
-    # Write example files if requested
-    if examples:
-        example_files = get_example_files()
-        for rel_path, content in example_files.items():
-            file_path = target / rel_path
-            file_path.parent.mkdir(parents=True, exist_ok=True)
-            file_path.write_text(content, encoding="utf-8")
-            created_files.append(rel_path)
+    created_files = list(files)
 
     # Output
     display_name = target.name
@@ -123,15 +130,20 @@ def init_project(
             state.console.print(f"  {f}")
 
 
-def _run_wizard(state: AppState, default_name: str) -> tuple[str, str]:
-    """Run interactive wizard to collect target configuration.
+def _run_wizard(
+    state: AppState, default_name: str, *, ask_targets: bool = True
+) -> tuple[str, str | None]:
+    """Run interactive wizard to collect the project name and deploy targets.
 
     Args:
         state: Application state with console.
         default_name: Suggested project name.
+        ask_targets: Whether to ask for deploy targets (False when the project
+            already has a cli.yaml, which is kept).
 
     Returns:
-        The project name and the rendered cli.yaml content.
+        The project name, and the rendered cli.yaml content (None when targets
+        weren't asked for).
     """
     from rich.prompt import Confirm, Prompt
 
@@ -149,6 +161,9 @@ def _run_wizard(state: AppState, default_name: str) -> tuple[str, str]:
             "[red]Use letters, digits and underscores, starting with a letter "
             "(at most 100 characters).[/red]"
         )
+
+    if not ask_targets:
+        return project_name, None
 
     while True:
         target_name = Prompt.ask(
