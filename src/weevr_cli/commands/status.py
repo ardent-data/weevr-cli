@@ -58,14 +58,6 @@ def run_status(
         SystemExit: On errors or when --exit-code is used with differences.
     """
     config = state.config
-    if config is None:
-        print_error(
-            "No weevr project found. Run 'weevr init' to create one.",
-            "config_not_found",
-            json_mode=state.json_mode,
-            console=state.console,
-        )
-        raise SystemExit(1)
 
     # 1. Resolve target and project root
     try:

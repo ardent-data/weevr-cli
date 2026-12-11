@@ -42,7 +42,7 @@ def validate_uuid(value: str, field_name: str) -> None:
 
 
 def resolve_target(
-    config: WeevrConfig,
+    config: WeevrConfig | None,
     *,
     target_name: str = "",
     workspace_id: str | None = None,
@@ -58,7 +58,7 @@ def resolve_target(
         3. default_target from config.
 
     Args:
-        config: Parsed weevr configuration.
+        config: Parsed .weevr/cli.yaml, or None when the project has none.
         target_name: Named target from --target flag.
         workspace_id: Override workspace ID from CLI flag.
         lakehouse_id: Override lakehouse GUID from CLI flag.
@@ -99,10 +99,11 @@ def resolve_target(
         )
 
     # Case 3: Named target from --target flag
-    name = target_name or config.default_target
-    if not name:
+    name = target_name or (config.default_target if config else None)
+    if config is None or not name:
         raise TargetError(
-            "No target specified and no default_target in config.",
+            "No deploy target. Pass --workspace-id with --lakehouse-id or "
+            "--lakehouse-name, or add a target to .weevr/cli.yaml.",
             code="no_target",
         )
 
@@ -137,7 +138,7 @@ class DeployContext:
 
 
 def resolve_deploy_context(
-    config: WeevrConfig,
+    config: WeevrConfig | None,
     project_root: Path,
     *,
     target_name: str = "",
@@ -152,7 +153,7 @@ def resolve_deploy_context(
     paths keep the project directory.
 
     Args:
-        config: Parsed weevr configuration.
+        config: Parsed .weevr/cli.yaml, or None when the project has none.
         project_root: The project root (the folder holding weevr.yaml).
         target_name: Named target from --target flag.
         workspace_id: Override workspace ID from CLI flag.

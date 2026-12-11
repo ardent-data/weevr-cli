@@ -98,8 +98,9 @@ class TestResolveTarget:
 
     def test_no_default_target(self) -> None:
         config = _config(default_target=None)
-        with pytest.raises(TargetError, match="No target specified"):
+        with pytest.raises(TargetError) as exc_info:
             resolve_target(config)
+        assert exc_info.value.code == "no_target"
 
     def test_path_prefix_override_on_named_target(self) -> None:
         config = _config()
@@ -159,3 +160,22 @@ class TestResolveDeployContext:
         assert ctx.target.project_folder == folder
         assert ctx.project_root == proj
         assert folder in ctx.target.base_directory
+
+
+class TestResolveTargetWithoutConfig:
+    def test_flags_work_without_config(self) -> None:
+        target = resolve_target(None, workspace_id=VALID_UUID, lakehouse_name="lake")
+        assert target.workspace_id == VALID_UUID
+        assert target.lakehouse_name == "lake"
+
+    def test_no_config_no_flags(self) -> None:
+        with pytest.raises(TargetError) as exc_info:
+            resolve_target(None)
+        assert exc_info.value.code == "no_target"
+        assert "--workspace-id" in str(exc_info.value)
+        assert ".weevr/cli.yaml" in str(exc_info.value)
+
+    def test_partial_flags_without_config(self) -> None:
+        with pytest.raises(TargetError) as exc_info:
+            resolve_target(None, workspace_id=VALID_UUID)
+        assert exc_info.value.code == "incomplete_target"

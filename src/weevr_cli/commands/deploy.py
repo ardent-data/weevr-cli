@@ -61,8 +61,6 @@ def run_deploy(
         SystemExit: On errors.
     """
     config = state.config
-    if config is None:
-        raise SystemExit(1)
 
     # 1. Resolve target and project root
     try:

@@ -38,7 +38,7 @@ class AppState:
         console: Shared Rich Console instance.
         config: Parsed project config, or None if outside a project.
         json_mode: Whether JSON output is active.
-        config_error: Deferred config loading error, surfaced by require_config.
+        config_error: Deferred config loading error, surfaced by require_project_state.
         project: Where the command runs: a project root, a weevr 1.x layout, or
             no project. Surfaced by require_project.
     """

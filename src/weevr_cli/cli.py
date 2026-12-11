@@ -108,32 +108,24 @@ def require_project(ctx: typer.Context) -> Path:
     raise _project_error_exit(state, state.project)
 
 
-def require_config(ctx: typer.Context) -> AppState:
-    """Get AppState from context, failing if config is not loaded.
+def require_project_state(ctx: typer.Context) -> AppState:
+    """Get AppState for a command that needs a project but not a cli.yaml.
 
     Args:
         ctx: Typer context with AppState in obj.
 
     Returns:
-        AppState with a guaranteed non-None config.
+        The AppState; its config is None when the project has no cli.yaml.
 
     Raises:
-        typer.Exit: Outside a project, or if no config is available.
+        typer.Exit: Outside a project, or when cli.yaml exists but is malformed.
     """
-    root = require_project(ctx)
+    require_project(ctx)
     state: AppState = ctx.obj
     if state.config_error is not None:
         print_error(
             str(state.config_error),
             state.config_error.code,
-            json_mode=state.json_mode,
-            console=state.console,
-        )
-        raise typer.Exit(code=1)
-    if state.config is None:
-        print_error(
-            f"No .weevr/cli.yaml in the project at {root}; it defines the deploy targets.",
-            "config_not_found",
             json_mode=state.json_mode,
             console=state.console,
         )
@@ -230,7 +222,7 @@ def deploy(
     """Deploy project files to a Fabric Lakehouse."""
     from weevr_cli.commands.deploy import run_deploy
 
-    state = require_config(ctx)
+    state = require_project_state(ctx)
     project_root = require_project(ctx)
     try:
         run_deploy(
@@ -274,7 +266,7 @@ def status(
     """Show diff between local files and deployed state."""
     from weevr_cli.commands.status import run_status
 
-    state = require_config(ctx)
+    state = require_project_state(ctx)
     project_root = require_project(ctx)
     try:
         run_status(
