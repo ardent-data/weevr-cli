@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import re
+from uuid import UUID
+
 import yaml
+from weevr.model.project import SCHEMA_SAFE_NAME, SCHEMA_SAFE_NAME_MAX
 
 VALID_TYPES = ("thread", "weave", "loom", "warp")
 
@@ -238,3 +242,53 @@ def render_cli_yaml(
 
     header = "# weevr CLI configuration\n# See: https://github.com/ardent-data/weevr-cli\n\n"
     return header + yaml.dump(config, default_flow_style=False, sort_keys=False)
+
+
+_DEFAULT_PROJECT_NAME = "project"
+
+
+def is_valid_project_name(name: str) -> bool:
+    """Whether ``name`` is a schema-safe project name."""
+    return len(name) <= SCHEMA_SAFE_NAME_MAX and re.fullmatch(SCHEMA_SAFE_NAME, name) is not None
+
+
+def sanitise_project_name(folder_name: str) -> str:
+    """Derive a schema-safe project name from a folder name.
+
+    Drops a trailing ``.weevr``, replaces characters outside ``[A-Za-z0-9_]``
+    with ``_``, prefixes ``p_`` when the first character is not a letter and
+    cuts the result to the maximum length. An empty result becomes ``project``.
+
+    Args:
+        folder_name: Name of the project folder.
+
+    Returns:
+        A name matching the weevr project name pattern.
+    """
+    name = folder_name.removesuffix(".weevr")
+    name = re.sub(r"[^A-Za-z0-9_]", "_", name)
+    if not name:
+        return _DEFAULT_PROJECT_NAME
+    if not name[0].isascii() or not name[0].isalpha():
+        name = f"p_{name}"
+    return name[:SCHEMA_SAFE_NAME_MAX]
+
+
+def render_project_yaml(name: str, project_id: UUID | str) -> str:
+    """Render the ``weevr.yaml`` project document.
+
+    Args:
+        name: Schema-safe project name.
+        project_id: Project identifier.
+
+    Returns:
+        weevr.yaml content as a string.
+    """
+    document = {
+        "kind": "project",
+        "config_version": "2.0",
+        "id": str(project_id),
+        "name": name,
+    }
+    header = "# weevr project\n# See: https://github.com/ardent-data/weevr-cli\n\n"
+    return header + yaml.dump(document, default_flow_style=False, sort_keys=False)

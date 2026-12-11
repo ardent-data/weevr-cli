@@ -139,13 +139,22 @@ def init(
     name: str = typer.Argument(".", help="Project name or directory."),
     examples: bool = typer.Option(False, "--examples", help="Include example files."),
     interactive: bool = typer.Option(False, "--interactive", "-i", help="Interactive wizard."),
+    project_name: str | None = typer.Option(
+        None, "--project-name", help="Project name written to weevr.yaml."
+    ),
 ) -> None:
     """Create a new weevr project."""
     from weevr_cli.commands.init import init_project
 
     state: AppState = ctx.obj
     try:
-        init_project(name, examples=examples, interactive=interactive, state=state)
+        init_project(
+            name,
+            examples=examples,
+            interactive=interactive,
+            project_name=project_name,
+            state=state,
+        )
     except SystemExit as exc:
         raise typer.Exit(code=int(exc.code) if exc.code is not None else 1) from exc
 

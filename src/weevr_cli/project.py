@@ -50,7 +50,7 @@ class NotFound:
 ProjectLocation = Root | V1Layout | NotFound
 
 
-def _is_v1_marker(folder: Path) -> bool:
+def is_v1_layout(folder: Path) -> bool:
     """Whether ``folder`` is the root of a weevr 1.x project."""
     return (
         folder.name.endswith(WEEVR_PROJECT_EXT)
@@ -81,7 +81,7 @@ def locate_project(start: Path | None = None) -> ProjectLocation:
         root = found.path.resolve() if isinstance(found, LocalConfigLocation) else None
 
         while current != root:
-            if _is_v1_marker(current):
+            if is_v1_layout(current):
                 return V1Layout(current)
             parent = current.parent
             if parent == current:
