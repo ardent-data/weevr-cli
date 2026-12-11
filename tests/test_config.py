@@ -66,6 +66,7 @@ def test_parse_minimal_config(tmp_path: Path) -> None:
     )
 
     config = load_config(config_file)
+    assert config is not None
 
     assert config.default_target is None
     assert config.targets["dev"].path_prefix is None
@@ -89,6 +90,7 @@ def test_parse_target_with_lakehouse_name(tmp_path: Path) -> None:
     )
 
     config = load_config(config_file)
+    assert config is not None
     assert config.targets["dev"].lakehouse_name == "MyLake"
     assert config.targets["dev"].lakehouse_id is None
 
@@ -194,3 +196,10 @@ def test_no_schema_section_no_warning(capsys: pytest.CaptureFixture[str]) -> Non
 def test_schema_version_is_not_a_config_field() -> None:
     config = WeevrConfig.from_dict({"targets": _TARGETS})
     assert not hasattr(config, "schema_version")
+
+
+@pytest.mark.parametrize("text", ["", "# only comments\n# targets:\n"])
+def test_load_config_without_settings_is_none(tmp_path: Path, text: str) -> None:
+    path = tmp_path / "cli.yaml"
+    path.write_text(text)
+    assert load_config(path) is None

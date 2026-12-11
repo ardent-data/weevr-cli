@@ -311,6 +311,17 @@ class TestStatusWithoutCliYaml:
         target = mock_cls.call_args.args[0]
         assert target.project_folder == "bare_project"
 
+    def test_freshly_initialised_project_takes_flags(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.chdir(tmp_path)
+        assert runner.invoke(app, ["init", "fresh"]).exit_code == 0
+        monkeypatch.chdir(tmp_path / "fresh.weevr")
+        result, _ = self._run(
+            ["status", "--workspace-id", VALID_UUID_1, "--lakehouse-id", VALID_UUID_2]
+        )
+        assert result.exit_code == 0  # type: ignore[attr-defined]
+
     def test_no_target(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.chdir(_bare_project(tmp_path))
         result, _ = self._run(["status"])

@@ -115,14 +115,15 @@ class WeevrConfig:
         return cls(targets=targets, default_target=data.get("default_target"))
 
 
-def load_config(path: Path) -> WeevrConfig:
+def load_config(path: Path) -> WeevrConfig | None:
     """Load and parse a .weevr/cli.yaml file.
 
     Args:
         path: Path to the cli.yaml file.
 
     Returns:
-        Parsed WeevrConfig.
+        Parsed WeevrConfig, or None when the file holds no settings (empty or
+        comments only, as ``weevr init`` writes it).
 
     Raises:
         ConfigError: If the file cannot be read or parsed.
@@ -142,6 +143,9 @@ def load_config(path: Path) -> WeevrConfig:
             f"Invalid YAML in config file {path}: {exc}",
             code="config_invalid",
         ) from exc
+
+    if data is None:
+        return None
 
     if not isinstance(data, dict):
         raise ConfigError(
