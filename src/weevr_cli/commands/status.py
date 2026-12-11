@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from weevr_cli.commands.status_models import (
     actions_to_status_entries,
     aggregate_non_weevr,
@@ -36,6 +38,7 @@ def run_status(
     path_prefix: str | None,
     exit_code: bool,
     verbose: bool,
+    project_root: Path,
     state: AppState,
 ) -> None:
     """Execute the status command.
@@ -48,25 +51,19 @@ def run_status(
         path_prefix: Override path prefix.
         exit_code: If True, exit 1 when differences exist.
         verbose: If True, show all files including non-weevr.
+        project_root: The project root (the folder holding weevr.yaml).
         state: Application state.
 
     Raises:
         SystemExit: On errors or when --exit-code is used with differences.
     """
     config = state.config
-    if config is None:
-        print_error(
-            "No weevr project found. Run 'weevr init' to create one.",
-            "config_not_found",
-            json_mode=state.json_mode,
-            console=state.console,
-        )
-        raise SystemExit(1)
 
     # 1. Resolve target and project root
     try:
         ctx = resolve_deploy_context(
             config,
+            project_root,
             target_name=target_name,
             workspace_id=workspace_id,
             lakehouse_id=lakehouse_id,

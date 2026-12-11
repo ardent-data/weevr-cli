@@ -6,7 +6,7 @@ import re
 from dataclasses import replace
 from pathlib import Path
 
-from weevr_cli.config import WeevrConfig, find_project_root
+from weevr_cli.config import WeevrConfig
 from weevr_cli.deploy.models import DeployTarget
 
 UUID_PATTERN = re.compile(
@@ -42,7 +42,7 @@ def validate_uuid(value: str, field_name: str) -> None:
 
 
 def resolve_target(
-    config: WeevrConfig,
+    config: WeevrConfig | None,
     *,
     target_name: str = "",
     workspace_id: str | None = None,
@@ -58,7 +58,7 @@ def resolve_target(
         3. default_target from config.
 
     Args:
-        config: Parsed weevr configuration.
+        config: Parsed .weevr/cli.yaml, or None when the project has none.
         target_name: Named target from --target flag.
         workspace_id: Override workspace ID from CLI flag.
         lakehouse_id: Override lakehouse GUID from CLI flag.
@@ -99,10 +99,11 @@ def resolve_target(
         )
 
     # Case 3: Named target from --target flag
-    name = target_name or config.default_target
-    if not name:
+    name = target_name or (config.default_target if config else None)
+    if config is None or not name:
         raise TargetError(
-            "No target specified and no default_target in config.",
+            "No deploy target. Pass --workspace-id with --lakehouse-id or "
+            "--lakehouse-name, or add a target to .weevr/cli.yaml.",
             code="no_target",
         )
 
@@ -137,7 +138,8 @@ class DeployContext:
 
 
 def resolve_deploy_context(
-    config: WeevrConfig,
+    config: WeevrConfig | None,
+    project_root: Path,
     *,
     target_name: str = "",
     workspace_id: str | None = None,
@@ -145,14 +147,14 @@ def resolve_deploy_context(
     lakehouse_name: str | None = None,
     path_prefix: str | None = None,
 ) -> DeployContext:
-    """Resolve a deploy target and project root together.
+    """Resolve a deploy target and pair it with the project root.
 
-    Combines target resolution with project root discovery, wiring
-    the project folder name into the target so remote paths preserve
-    the .weevr project root directory.
+    The root folder's name becomes the target's project folder, so remote
+    paths keep the project directory.
 
     Args:
-        config: Parsed weevr configuration.
+        config: Parsed .weevr/cli.yaml, or None when the project has none.
+        project_root: The project root (the folder holding weevr.yaml).
         target_name: Named target from --target flag.
         workspace_id: Override workspace ID from CLI flag.
         lakehouse_id: Override lakehouse GUID from CLI flag.
@@ -164,7 +166,6 @@ def resolve_deploy_context(
 
     Raises:
         TargetError: If target cannot be resolved or IDs are invalid.
-            Also raised if no weevr project root is found.
     """
     target = resolve_target(
         config,
@@ -174,11 +175,5 @@ def resolve_deploy_context(
         lakehouse_name=lakehouse_name,
         path_prefix=path_prefix,
     )
-
-    project_root = find_project_root()
-    if project_root is None:
-        raise TargetError("No weevr project found.", code="config_not_found")
-
     target = replace(target, project_folder=project_root.name)
-
     return DeployContext(target=target, project_root=project_root)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pathspec
 import yaml
 
 from weevr_cli.listing.graph import build_dependency_graph
@@ -174,3 +175,47 @@ class TestBuildDependencyGraph:
         assert len(graph.nodes) == 0
         assert graph.looms == []
         assert graph.orphans == []
+
+    def test_documents_found_by_declared_kind(self, tmp_path: Path) -> None:
+        """.yaml documents are typed by their kind; project and params aren't nodes."""
+        root = tmp_path / "project"
+        _write_yaml(root / "weevr.yaml", {"kind": "project", "config_version": "2.0"})
+        _write_yaml(root / "params.yaml", {"kind": "params", "config_version": "2.0"})
+        _write_yaml(root / "mappings" / "std.yaml", {"columns": ["a"]})
+        _write_yaml(root / "threads" / "raw.yaml", {"kind": "thread", "config_version": "2.0"})
+        _write_yaml(
+            root / "flows" / "customer.yaml",
+            {"kind": "weave", "config_version": "2.0", "threads": [{"ref": "threads/raw.yaml"}]},
+        )
+
+        graph = build_dependency_graph(root)
+        assert set(graph.nodes) == {"threads/raw.yaml", "flows/customer.yaml"}
+        assert graph.nodes["threads/raw.yaml"].file_type == "thread"
+        assert graph.nodes["flows/customer.yaml"].file_type == "weave"
+        assert graph.nodes["threads/raw.yaml"].refs_in == ["flows/customer.yaml"]
+
+    def test_declared_kind_wins_over_extension(self, tmp_path: Path) -> None:
+        root = tmp_path / "project"
+        _write_yaml(root / "odd.thread", {"kind": "weave", "config_version": "2.0"})
+
+        graph = build_dependency_graph(root)
+        assert graph.nodes["odd.thread"].file_type == "weave"
+
+    def test_dot_directories_and_platform_skipped(self, tmp_path: Path) -> None:
+        root = tmp_path / "project"
+        _write_yaml(root / "raw.thread", {"kind": "thread", "config_version": "2.0"})
+        _write_yaml(root / ".scratch" / "wip.thread", {"kind": "thread"})
+        _write_yaml(root / ".scratch" / "wip.yaml", {"kind": "thread"})
+        (root / ".platform").write_text('{"metadata": {}}\n', encoding="utf-8")
+
+        graph = build_dependency_graph(root)
+        assert set(graph.nodes) == {"raw.thread"}
+
+    def test_ignore_spec_filters_yaml_documents(self, tmp_path: Path) -> None:
+        root = tmp_path / "project"
+        _write_yaml(root / "keep.yaml", {"kind": "thread"})
+        _write_yaml(root / "scratch" / "wip.yaml", {"kind": "thread"})
+
+        spec = pathspec.PathSpec.from_lines("gitignore", ["scratch/"])
+        graph = build_dependency_graph(root, ignore_spec=spec)
+        assert set(graph.nodes) == {"keep.yaml"}

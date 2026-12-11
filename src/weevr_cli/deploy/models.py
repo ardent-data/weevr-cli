@@ -6,6 +6,14 @@ from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 
+WEEVR_EXTENSIONS = frozenset({".thread", ".weave", ".loom", ".warp", ".yaml", ".yml"})
+"""Remote paths treated as weevr files by ``status`` and ``deploy --clean``.
+
+A remote file's ``kind`` can't be read without downloading it, so remote files
+are classified by extension. ``.yaml``/``.yml`` covers ``weevr.yaml`` and YAML
+documents.
+"""
+
 
 class ActionType(Enum):
     """Type of deploy action for a single file."""

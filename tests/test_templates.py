@@ -1,13 +1,18 @@
+import uuid
 from pathlib import Path
 
 import pytest
+import yaml
 from weevr.config import load_config
 
 from weevr_cli.templates import (
     VALID_TYPES,
     get_example_files,
     get_template,
+    is_valid_project_name,
     render_cli_yaml,
+    render_project_yaml,
+    sanitise_project_name,
 )
 
 
@@ -131,3 +136,28 @@ def test_example_files_load_with_weevr_core(tmp_path: Path) -> None:
 )
 def test_render_cli_yaml_has_no_schema_section(kwargs: dict) -> None:  # type: ignore[type-arg]
     assert "schema" not in render_cli_yaml(**kwargs)
+
+
+@pytest.mark.parametrize(
+    ("folder", "expected"),
+    [
+        ("my-project", "my_project"),
+        ("my-project.weevr", "my_project"),
+        ("2025-sales", "p_2025_sales"),
+        ("demo", "demo"),
+        ("", "project"),
+        (".weevr", "project"),
+        ("x" * 150, "x" * 100),
+        ("1" + "x" * 150, ("p_1" + "x" * 150)[:100]),
+    ],
+)
+def test_sanitise_project_name(folder: str, expected: str) -> None:
+    result = sanitise_project_name(folder)
+    assert result == expected
+    assert is_valid_project_name(result)
+
+
+def test_render_project_yaml() -> None:
+    pid = uuid.uuid4()
+    doc = yaml.safe_load(render_project_yaml("demo", pid))
+    assert doc == {"kind": "project", "config_version": "2.0", "id": str(pid), "name": "demo"}

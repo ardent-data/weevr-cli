@@ -1,5 +1,35 @@
 # Release Notes
 
+## 3.0.0-alpha.2 (pre-release)
+
+weevr 2.0 projects, from the project root to new files.
+
+- **`weevr.yaml` marks a project.** Every command uses the nearest folder holding
+  `weevr.yaml`, whatever it is named; the `.weevr` suffix is now only `weevr init`'s
+  default. `.weevr/cli.yaml` is optional and holds only CLI settings.
+- **weevr 1.x projects stop with a pointer.** In a `.weevr` folder with `.weevr/cli.yaml`
+  and no `weevr.yaml`, `validate`, `list`, `status`, `deploy` and `init .` exit with the
+  error code `v1_project`. Use weevr-cli 2.0.x for those projects until `weevr migrate`
+  ships.
+- **`weevr init`** writes `weevr.yaml` (a new project `id` and a `name` made from the folder
+  name, e.g. `my-project` → `my_project`). `--project-name` sets the name; a name that isn't
+  a valid schema name fails with `invalid_project_name`. `weevr init .` works in any folder.
+- **New files are weevr 2.0 documents.** `weevr new` templates and the `--examples` files
+  declare `kind:` and `config_version: "2.0"`.
+- **Documents are found by `kind`.** `validate` and `list` read what each file declares, so
+  a `.yaml` file with a known `kind` counts, and `weevr.yaml` is checked too. Folders whose
+  name starts with `.` are skipped.
+- **Deploy without `cli.yaml`.** `status` and `deploy` accept `--workspace-id` with
+  `--lakehouse-id` or `--lakehouse-name` when the project has no `cli.yaml`; with neither
+  they fail with `no_target`. The remote folder is still named after the local project
+  folder.
+- **`cli.yaml` with no settings counts as none.** The file `weevr init` writes has its
+  settings commented out; it no longer fails `status` and `deploy` with `config_invalid`.
+  `weevr init` keeps an existing `.weevr/cli.yaml` and adds only `weevr.yaml`.
+- **Still not working with weevr 2.0 documents:** what `weevr validate` reports (it still
+  reads weevr-core 1.x shapes), `weevr list --format dag`, and pre-deploy validation in
+  `weevr deploy` (use `--skip-validation`).
+
 ## 3.0.0-alpha.1 (pre-release)
 
 The first pre-release of weevr-cli 3.0, built on the weevr 2.0 pre-release

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 
 from weevr_cli.deploy.collector import collect_local_files
 from weevr_cli.deploy.diff import compute_diff
@@ -34,6 +35,7 @@ def run_deploy(
     skip_validation: bool,
     strict_validation: bool,
     force: bool,
+    project_root: Path,
     state: AppState,
 ) -> None:
     """Execute the deploy command.
@@ -52,19 +54,19 @@ def run_deploy(
         skip_validation: Skip pre-deploy validation.
         strict_validation: Treat warnings as errors in validation.
         force: Skip confirmation prompts.
+        project_root: The project root (the folder holding weevr.yaml).
         state: Application state.
 
     Raises:
         SystemExit: On errors.
     """
     config = state.config
-    if config is None:
-        raise SystemExit(1)
 
     # 1. Resolve target and project root
     try:
         ctx = resolve_deploy_context(
             config,
+            project_root,
             target_name=target_name,
             workspace_id=workspace_id,
             lakehouse_id=lakehouse_id,
@@ -89,7 +91,7 @@ def run_deploy(
         if not state.json_mode:
             state.console.print("\n[bold]Running pre-deploy validation...[/bold]")
         try:
-            run_validate(None, strict=strict_validation, state=state)
+            run_validate(None, strict=strict_validation, project_root=project_root, state=state)
         except SystemExit:
             print_error(
                 "Validation failed. Use --skip-validation to bypass.",

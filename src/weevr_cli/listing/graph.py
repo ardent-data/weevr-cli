@@ -8,8 +8,8 @@ from typing import Any, Literal, cast
 
 import pathspec
 import yaml
-from weevr.config.parser import TYPED_EXTENSIONS
 
+from weevr_cli.documents import TYPED_KINDS, find_documents
 from weevr_cli.listing.models import DependencyGraph, GraphNode
 from weevr_cli.validation.orphans import extract_refs, normalize_ref
 
@@ -25,8 +25,9 @@ def build_dependency_graph(
 ) -> DependencyGraph:
     """Build a dependency graph from weevr project files.
 
-    Scans the project root recursively for .thread, .weave, .loom, and .warp files,
-    parses their YAML content, extracts references, and builds a directed graph.
+    Finds the project's thread, weave, loom, and warp documents by their
+    declared kind (or extension, when they declare none), parses their YAML
+    content, extracts references, and builds a directed graph.
 
     Args:
         project_root: Root directory of the weevr project.
@@ -39,24 +40,23 @@ def build_dependency_graph(
     # Scan for weevr files
     file_data: dict[str, tuple[FileType, dict[str, Any]]] = {}
 
-    for ext, config_type in TYPED_EXTENSIONS.items():
-        file_type = cast(FileType, config_type)
-        for path in sorted(project_root.rglob(f"*{ext}")):
-            if not path.is_file():
-                continue
-            relative = path.relative_to(project_root).as_posix()
-            if ignore_spec is not None and ignore_spec.match_file(relative):
-                continue
-            try:
-                text = path.read_text(encoding="utf-8")
-                data = yaml.safe_load(text)
-            except (yaml.YAMLError, OSError, UnicodeDecodeError):
-                logger.warning("Skipping unparseable file: %s", relative)
-                continue
-            if not isinstance(data, dict):
-                logger.warning("Skipping non-mapping file: %s", relative)
-                continue
-            file_data[relative] = (file_type, data)
+    for document in find_documents(project_root):
+        if document.kind not in TYPED_KINDS:
+            continue
+        file_type = cast(FileType, document.kind)
+        relative = document.path
+        if ignore_spec is not None and ignore_spec.match_file(relative):
+            continue
+        try:
+            text = (project_root / relative).read_text(encoding="utf-8")
+            data = yaml.safe_load(text)
+        except (yaml.YAMLError, OSError, UnicodeDecodeError):
+            logger.warning("Skipping unparseable file: %s", relative)
+            continue
+        if not isinstance(data, dict):
+            logger.warning("Skipping non-mapping file: %s", relative)
+            continue
+        file_data[relative] = (file_type, data)
 
     # Build nodes with refs_out
     nodes: dict[str, GraphNode] = {}

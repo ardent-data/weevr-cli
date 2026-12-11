@@ -50,18 +50,31 @@ This creates a directory named `my-project.weevr/` with the following structure:
 
 ```
 my-project.weevr/
+├── weevr.yaml                # Project document: marks the project root
 ├── .weevr/
-│   └── cli.yaml              # CLI configuration
+│   └── cli.yaml              # CLI settings (deploy targets)
 ├── staging/
 │   └── stg_customers.thread  # Example thread
 ├── staging.weave             # Example weave (references the thread)
 └── daily.loom                # Example loom (references the weave)
 ```
 
-The example files form a self-consistent pipeline: the loom references the weave, and the weave references the thread. File extensions (`.thread`, `.weave`, `.loom`) identify the file type — no `.yaml` suffix is used.
+The example files form a self-consistent pipeline: the loom references the weave, and the weave references the thread. Each document declares its type with `kind:` (and `config_version: "2.0"`); the extensions (`.thread`, `.weave`, `.loom`) are the usual convention.
+
+`weevr.yaml` makes the folder a weevr project: commands run from the folder or any folder
+below it use the nearest `weevr.yaml` above them. It holds the project's `id` (a generated
+UUID) and `name`. The name comes from the folder name, made safe for use as a schema name
+(`my-project` becomes `my_project`); pass `--project-name` to choose it yourself.
 
 !!! note
-    The `.weevr` suffix on the project directory is required. The weevr engine uses it to detect project roots. The CLI adds it automatically if you omit it.
+    `weevr init` adds the `.weevr` suffix to a new folder name by default, but the suffix is
+    only a convention: any folder holding `weevr.yaml` is a project, and `weevr init .` works
+    in any folder.
+
+!!! warning "weevr 1.x projects"
+    A weevr 1.x project (a `.weevr` folder with `.weevr/cli.yaml` and no `weevr.yaml`) is
+    not a weevr 2.0 project. weevr-cli 3.0 stops on it with the error code `v1_project`. Keep
+    using weevr-cli 2.0.x for it until `weevr migrate` is available.
 
 Move into the project:
 
@@ -168,6 +181,9 @@ default_target: dev
 ```
 
 The `path_prefix` is optional — it adds a namespace before the project folder on the Lakehouse. With this config, files deploy to `Files/weevr/my-project.weevr/...`. The project folder name is always included automatically.
+
+`cli.yaml` is optional: you can also give the target on the command line with
+`--workspace-id` and `--lakehouse-id` (or `--lakehouse-name`).
 
 See [Configuration › Targets](configuration/index.md#targets) for the `lakehouse_name` alternative and the full field reference.
 

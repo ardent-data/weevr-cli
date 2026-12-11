@@ -5,9 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from weevr.config.parser import TYPED_EXTENSIONS
-
-from weevr_cli.deploy.models import ActionType, DeployAction
+from weevr_cli.deploy.models import WEEVR_EXTENSIONS, ActionType, DeployAction
 
 _ACTION_TO_STATUS: dict[ActionType, tuple[Literal["+", "~", "=", "-"], str]] = {
     ActionType.UPLOAD_NEW: ("+", "new, not deployed"),
@@ -29,8 +27,9 @@ class StatusEntry:
 
 
 def _is_weevr_file(path: str) -> bool:
-    """Check if a path has a weevr file extension."""
-    return any(path.endswith(ext) for ext in TYPED_EXTENSIONS)
+    """Check if a path is a weevr file by the rule ``deploy --clean`` uses."""
+    lower = path.lower()
+    return any(lower.endswith(ext) for ext in WEEVR_EXTENSIONS)
 
 
 def actions_to_status_entries(actions: list[DeployAction]) -> list[StatusEntry]:

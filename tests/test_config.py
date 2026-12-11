@@ -9,7 +9,6 @@ from weevr_cli.config import (
     ConfigError,
     TargetConfig,
     WeevrConfig,
-    find_project_root,
     load_config,
 )
 
@@ -67,6 +66,7 @@ def test_parse_minimal_config(tmp_path: Path) -> None:
     )
 
     config = load_config(config_file)
+    assert config is not None
 
     assert config.default_target is None
     assert config.targets["dev"].path_prefix is None
@@ -90,6 +90,7 @@ def test_parse_target_with_lakehouse_name(tmp_path: Path) -> None:
     )
 
     config = load_config(config_file)
+    assert config is not None
     assert config.targets["dev"].lakehouse_name == "MyLake"
     assert config.targets["dev"].lakehouse_id is None
 
@@ -166,28 +167,6 @@ def test_parse_malformed_yaml(tmp_path: Path) -> None:
     assert exc_info.value.code == "config_invalid"
 
 
-def test_find_project_root(tmp_path: Path) -> None:
-    project = tmp_path / "my-project.weevr"
-    project.mkdir()
-    weevr_dir = project / ".weevr"
-    weevr_dir.mkdir()
-    (weevr_dir / "cli.yaml").write_text("targets: {}")
-
-    nested = project / "staging" / "deep"
-    nested.mkdir(parents=True)
-
-    root = find_project_root(nested)
-    assert root == project
-
-
-def test_find_project_root_not_found(tmp_path: Path) -> None:
-    empty = tmp_path / "empty"
-    empty.mkdir()
-
-    root = find_project_root(empty)
-    assert root is None
-
-
 _TARGETS = {"dev": {"workspace_id": "ws-111", "lakehouse_id": "lh-222"}}
 
 
@@ -217,3 +196,10 @@ def test_no_schema_section_no_warning(capsys: pytest.CaptureFixture[str]) -> Non
 def test_schema_version_is_not_a_config_field() -> None:
     config = WeevrConfig.from_dict({"targets": _TARGETS})
     assert not hasattr(config, "schema_version")
+
+
+@pytest.mark.parametrize("text", ["", "# only comments\n# targets:\n"])
+def test_load_config_without_settings_is_none(tmp_path: Path, text: str) -> None:
+    path = tmp_path / "cli.yaml"
+    path.write_text(text)
+    assert load_config(path) is None

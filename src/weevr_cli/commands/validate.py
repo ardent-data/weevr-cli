@@ -8,9 +8,8 @@ from typing import Any
 import pathspec
 import yaml
 from rich.table import Table
-from weevr.config.parser import TYPED_EXTENSIONS
 
-from weevr_cli.config import WEEVR_PROJECT_EXT, find_project_root
+from weevr_cli.documents import find_documents, kind_from_extension
 from weevr_cli.ignore import (
     deploy_ignore_deprecation_message,
     has_deploy_ignore,
@@ -36,8 +35,8 @@ def _find_weevr_files(
     *,
     ignore_spec: pathspec.PathSpec | None = None,
     ignore_root: Path | None = None,
-) -> list[Path]:
-    """Recursively find all .thread, .weave, .loom, .warp files in a directory.
+) -> list[tuple[Path, str | None]]:
+    """Find the weevr documents under a directory, with their kinds.
 
     When ``ignore_spec`` is provided, files whose path (relative to
     ``ignore_root``) matches any ignore pattern are excluded. ``ignore_root``
@@ -45,39 +44,23 @@ def _find_weevr_files(
     relative to it, not the scan ``directory``.
     """
     directory = directory.resolve()
-    files: list[Path] = []
-    for ext in TYPED_EXTENSIONS:
-        files.extend(directory.rglob(f"*{ext}"))
+    files = [(directory / doc.path, doc.kind) for doc in find_documents(directory)]
 
     if ignore_spec is not None and ignore_root is not None:
-        filtered: list[Path] = []
-        for f in files:
+        filtered: list[tuple[Path, str | None]] = []
+        for f, kind in files:
             try:
                 rel = f.relative_to(ignore_root).as_posix()
             except ValueError:
                 # File is outside the ignore root — cannot be matched by
                 # project-relative patterns, so keep it.
-                filtered.append(f)
+                filtered.append((f, kind))
                 continue
             if not ignore_spec.match_file(rel):
-                filtered.append(f)
+                filtered.append((f, kind))
         files = filtered
 
-    return sorted(files)
-
-
-def _determine_project_root() -> Path | None:
-    """Determine the .weevr project root for ref resolution.
-
-    Resolution order:
-    1. If cwd name ends with .weevr, use cwd.
-    2. Walk up via find_project_root().
-    3. None (no project root found).
-    """
-    cwd = Path.cwd()
-    if cwd.name.endswith(WEEVR_PROJECT_EXT):
-        return cwd
-    return find_project_root()
+    return files
 
 
 def _parse_file(path: Path) -> dict[str, Any] | None:
@@ -88,6 +71,13 @@ def _parse_file(path: Path) -> dict[str, Any] | None:
         return data if isinstance(data, dict) else None
     except (yaml.YAMLError, OSError, UnicodeDecodeError):
         return None
+
+
+def _declared_kind(path: Path) -> str | None:
+    """Read a single file's kind from its envelope, falling back to its extension."""
+    data = _parse_file(path)
+    kind = data.get("kind") if data is not None else None
+    return kind if isinstance(kind, str) else kind_from_extension(path)
 
 
 def _loom_supplied_column_sets(
@@ -157,6 +147,7 @@ def run_validate(
     path: str | None,
     *,
     strict: bool,
+    project_root: Path | None,
     state: AppState,
 ) -> None:
     """Execute the validate command.
@@ -164,13 +155,14 @@ def run_validate(
     Args:
         path: Optional file or directory to validate.
         strict: Whether to treat warnings as errors.
+        project_root: The project root, or None when validating an explicit
+            path outside any project.
         state: Application state.
 
     Raises:
         SystemExit: With code 1 on validation errors or no files found.
     """
     silence_weevr_logging()
-    project_root = _determine_project_root()
     if project_root is not None:
         project_root = project_root.resolve()
 
@@ -200,7 +192,7 @@ def run_validate(
     # Determine what to validate
     if target_path is not None and target_path.is_file():
         # Single file. A weave or loom also validates the children it references.
-        files_to_check = [target_path]
+        files_to_check = [(target_path, _declared_kind(target_path))]
     elif target_path is not None and target_path.is_dir():
         # Directory: recursive scan. Explicit path — ignore filter bypassed
         # intentionally. If the user ran `weevr validate scratch/`, they
@@ -234,20 +226,22 @@ def run_validate(
         else None
     )
 
-    for file_path in files_to_check:
+    for file_path, kind in files_to_check:
         file_issues = validate_file(file_path, project_root=project_root)
-        if looms is not None and project_root is not None and file_path.suffix == ".weave":
+        if looms is not None and project_root is not None and kind == "weave":
             file_issues = _loom_supplied_column_sets(file_issues, file_path, project_root, looms)
         all_issues.extend(file_issues)
         # Plan-time checks need a clean load, so they run only for weaves and
         # looms that passed.
-        if not file_issues and file_path.suffix in (".weave", ".loom"):
+        if not file_issues and kind in ("weave", "loom"):
             all_issues.extend(check_resolved(file_path, project_root=project_root))
 
     # Orphan detection only in full-project mode (no target arg)
     if project_root is not None and target_path is None:
         parsed: dict[str, Any] = {}
-        for file_path in files_to_check:
+        # Every document's refs count, but only threads and weaves can be orphans.
+        candidates: list[str] = []
+        for file_path, kind in files_to_check:
             try:
                 # Use POSIX form so orphan detection compares consistently
                 # against YAML refs regardless of host OS.
@@ -257,7 +251,9 @@ def run_validate(
             data = _parse_file(file_path)
             if data is not None:
                 parsed[rel] = data
-        all_issues.extend(find_orphans(parsed, list(parsed.keys())))
+                if kind in ("thread", "weave"):
+                    candidates.append(rel)
+        all_issues.extend(find_orphans(parsed, candidates))
 
     result = ValidationResult(
         issues=dedupe_issues(all_issues),

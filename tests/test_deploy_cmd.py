@@ -10,6 +10,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from typer.testing import CliRunner
 
+from tests.helpers import write_weevr_yaml
 from weevr_cli.cli import app
 from weevr_cli.deploy.models import RemoteFile
 
@@ -26,7 +27,7 @@ def _setup_project(
 ) -> Path:
     """Create a minimal weevr project with config and chdir into it."""
     proj = tmp_path / "test-project.weevr"
-    proj.mkdir()
+    write_weevr_yaml(proj)
     weevr_dir = proj / ".weevr"
     weevr_dir.mkdir()
     (weevr_dir / "cli.yaml").write_text(
@@ -386,3 +387,71 @@ class TestDeployValidationGate:
         assert result.exit_code == 1
         assert "validation_failed" in result.output
         mock_azure.upload_file.assert_not_called()
+
+
+def _bare_project(tmp_path: Path, folder: str = "bare_project") -> Path:
+    """A project root with weevr.yaml and no .weevr/cli.yaml."""
+    proj = tmp_path / folder
+    write_weevr_yaml(proj)
+    (proj / "threads").mkdir()
+    (proj / "threads" / "orders.thread").write_text(
+        "name: orders\nversion: '1.0'\nsource:\n  type: table\n  ref: dbo.orders\n"
+    )
+    return proj
+
+
+class TestDeployWithoutCliYaml:
+    def _run(self, args: list[str]) -> tuple[object, MagicMock]:
+        with (
+            patch(
+                "weevr_cli.state.AppState.credential",
+                new_callable=lambda: property(lambda self: MagicMock()),
+            ),
+            patch("weevr_cli.commands.deploy.OneLakeClient") as mock_cls,
+        ):
+            mock_client = MagicMock()
+            mock_client.list_files.return_value = []
+            mock_cls.return_value = mock_client
+            result = runner.invoke(app, ["--json", *args], catch_exceptions=False)
+        return result, mock_cls
+
+    @pytest.mark.parametrize("lakehouse", ["--lakehouse-id", "--lakehouse-name"])
+    def test_flags_give_the_target(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lakehouse: str
+    ) -> None:
+        monkeypatch.chdir(_bare_project(tmp_path))
+        value = VALID_UUID_2 if lakehouse == "--lakehouse-id" else "lake"
+        result, mock_cls = self._run(
+            [
+                "deploy",
+                "--skip-validation",
+                "--force",
+                "--workspace-id",
+                VALID_UUID_1,
+                lakehouse,
+                value,
+            ]
+        )
+        assert result.exit_code == 0, result.output  # type: ignore[attr-defined]
+        target = mock_cls.call_args.args[0]
+        assert target.project_folder == "bare_project"
+
+    def test_no_target(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.chdir(_bare_project(tmp_path))
+        result, _ = self._run(["deploy", "--skip-validation", "--force"])
+        assert result.exit_code == 1  # type: ignore[attr-defined]
+        assert json.loads(result.output)["code"] == "no_target"  # type: ignore[attr-defined]
+
+    @pytest.mark.parametrize(
+        "flags", [[], ["--workspace-id", VALID_UUID_1, "--lakehouse-id", VALID_UUID_2]]
+    )
+    def test_malformed_cli_yaml(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, flags: list[str]
+    ) -> None:
+        proj = _bare_project(tmp_path)
+        (proj / ".weevr").mkdir()
+        (proj / ".weevr" / "cli.yaml").write_text("targets: [unclosed\n")
+        monkeypatch.chdir(proj)
+        result, _ = self._run(["deploy", "--skip-validation", "--force", *flags])
+        assert result.exit_code == 1  # type: ignore[attr-defined]
+        assert json.loads(result.output)["code"] == "config_invalid"  # type: ignore[attr-defined]

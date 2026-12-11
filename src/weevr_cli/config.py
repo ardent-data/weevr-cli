@@ -115,14 +115,15 @@ class WeevrConfig:
         return cls(targets=targets, default_target=data.get("default_target"))
 
 
-def load_config(path: Path) -> WeevrConfig:
+def load_config(path: Path) -> WeevrConfig | None:
     """Load and parse a .weevr/cli.yaml file.
 
     Args:
         path: Path to the cli.yaml file.
 
     Returns:
-        Parsed WeevrConfig.
+        Parsed WeevrConfig, or None when the file holds no settings (empty or
+        comments only, as ``weevr init`` writes it).
 
     Raises:
         ConfigError: If the file cannot be read or parsed.
@@ -143,6 +144,9 @@ def load_config(path: Path) -> WeevrConfig:
             code="config_invalid",
         ) from exc
 
+    if data is None:
+        return None
+
     if not isinstance(data, dict):
         raise ConfigError(
             f"Config file {path} must contain a YAML mapping, got {type(data).__name__}.",
@@ -150,26 +154,3 @@ def load_config(path: Path) -> WeevrConfig:
         )
 
     return WeevrConfig.from_dict(data)
-
-
-def find_project_root(start: Path | None = None) -> Path | None:
-    """Find the weevr project root directory.
-
-    A weevr project root is a directory whose name ends with .weevr
-    and contains a .weevr/cli.yaml configuration file. Walks up from
-    the start directory checking each ancestor.
-
-    Args:
-        start: Directory to start searching from. Defaults to cwd.
-
-    Returns:
-        The project root directory, or None if not found.
-    """
-    current = (start or Path.cwd()).resolve()
-    while True:
-        if current.name.endswith(WEEVR_PROJECT_EXT) and (current / ".weevr" / "cli.yaml").is_file():
-            return current
-        parent = current.parent
-        if parent == current:
-            return None
-        current = parent
