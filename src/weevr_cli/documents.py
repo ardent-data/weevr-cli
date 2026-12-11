@@ -40,6 +40,10 @@ def find_documents(root: Path) -> list[Document]:
     file without a readable kind keeps the kind its extension names, so it is
     still checked and reported.
 
+    weevr-core parses each candidate file to read its kind, and callers parse
+    the documents again for their own checks; for project-sized trees that
+    second read is cheap next to loading each document.
+
     Args:
         root: An existing local folder.
 

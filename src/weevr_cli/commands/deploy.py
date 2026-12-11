@@ -78,6 +78,7 @@ def run_deploy(
         raise SystemExit(1) from exc
 
     target = ctx.target
+    project_root = ctx.project_root
 
     # 2. Display target header
     if not state.json_mode:
