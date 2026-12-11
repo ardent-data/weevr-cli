@@ -316,6 +316,17 @@ class TestDeployTargetHeader:
         assert "/lakehouse/default/Files/weevr/test/test_project" in result.output
         assert "test_project.weevr" in result.output
 
+    def test_load_note_prints_bracketed_folder_literally(
+        self, mock_azure: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.chdir(_setup_project(tmp_path, folder="proj[bold]"))
+        result = runner.invoke(
+            app, ["deploy", "--dry-run", "--skip-validation"], catch_exceptions=False
+        )
+        assert result.exit_code == 0, result.output
+        assert "/lakehouse/default/Files/weevr/test/proj[bold]" in result.output
+        assert "proj[bold].weevr" in result.output
+
     def test_json_has_no_load_note(
         self, mock_azure: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
