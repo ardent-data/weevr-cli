@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import subprocess
 import sys
@@ -12,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 from pydantic_core import PydanticCustomError
 from weevr.errors import ConfigSchemaError
 
+from tests.helpers import write_weevr_yaml
 from weevr_cli.validation import engine
 from weevr_cli.validation.engine import dedupe_issues, undefined_column_set, validate_file
 from weevr_cli.validation.results import ValidationIssue
@@ -36,27 +38,37 @@ def test_valid_thread_has_no_issues(tmp_path: Path) -> None:
     assert validate_file(path, project_root=tmp_path) == []
 
 
-def test_fabric_references_resolve_to_placeholders(tmp_path: Path) -> None:
+def test_fabric_references_load_without_warnings(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     path = _write(
         tmp_path,
         "fab.thread",
-        'config_version: "1.0"\n'
+        "kind: thread\n"
+        'config_version: "2.0"\n'
         "sources:\n"
         "  main: {type: delta, alias: silver.raw}\n"
         'target: {path: "abfss://${fabric.workspace_id}@x/${fabric.lakehouse_id}/Tables/t"}\n',
     )
-    assert validate_file(path, project_root=tmp_path) == []
+    write_weevr_yaml(tmp_path)
+    with caplog.at_level(logging.WARNING, logger="weevr"):
+        assert validate_file(path, project_root=tmp_path) == []
+    # Neither "left unresolved" (no Fabric context) nor "supplied but nothing
+    # declares or references it" (a stray runtime param).
+    assert [r.getMessage() for r in caplog.records if r.name.startswith("weevr")] == []
 
 
 def test_fabric_placeholders_do_not_hide_later_errors(tmp_path: Path) -> None:
     path = _write(
         tmp_path,
         "fab.thread",
-        'config_version: "1.0"\n'
+        "kind: thread\n"
+        'config_version: "2.0"\n'
         "sources:\n"
         "  main: {type: delta, alias: silver.raw}\n"
         'target: {path: "abfss://${fabric.workspace_id}@x/t", mapping_mode: wrong}\n',
     )
+    write_weevr_yaml(tmp_path)
     issues = validate_file(path, project_root=tmp_path)
     assert [(i.severity, i.location) for i in issues] == [("error", "target.mapping_mode")]
 

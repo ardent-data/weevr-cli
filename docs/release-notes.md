@@ -26,6 +26,9 @@ weevr 2.0 projects, from the project root to new files.
 - **`cli.yaml` with no settings counts as none.** The file `weevr init` writes has its
   settings commented out; it no longer fails `status` and `deploy` with `config_invalid`.
   `weevr init` keeps an existing `.weevr/cli.yaml` and adds only `weevr.yaml`.
+- **No stray warning on fresh projects.** `validate` (and `deploy`'s pre-deploy check) no
+  longer warns that a `fabric` runtime parameter is unused. `${fabric.workspace_id}`,
+  `${fabric.lakehouse_id}` and `${fabric.workspace_name}` resolve to placeholders again.
 - **Still not working with weevr 2.0 documents:** what `weevr validate` reports (it still
   reads weevr-core 1.x shapes), `weevr list --format dag`, and pre-deploy validation in
   `weevr deploy` (use `--skip-validation`).

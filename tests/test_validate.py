@@ -1149,3 +1149,18 @@ def test_validate_ignore_filters_yaml_documents_but_explicit_path_bypasses(
     explicit = _json_validate(["scratch/wip.yaml"])
     assert explicit["exit_code"] == 1
     assert _issue_files(explicit, "error") == {"scratch/wip.yaml"}
+
+
+def test_validate_fresh_example_project_has_no_warnings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    assert runner.invoke(app, ["init", "demo", "--examples"]).exit_code == 0
+    monkeypatch.chdir(tmp_path / "demo.weevr")
+
+    result = runner.invoke(app, ["--json", "validate"])
+
+    data = json.loads(result.output)
+    assert result.exit_code == 0
+    assert (data["errors"], data["warnings"]) == (0, 0)
+    assert data["issues"] == []

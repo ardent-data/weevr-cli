@@ -13,8 +13,9 @@ from weevr_cli.validation.engine import FABRIC_PLACEHOLDERS
 def load_resolved(path: Path, *, project_root: Path | None = None) -> LoadedConfig:
     """Load a thread, weave, or loom with its hydrated child threads and weaves.
 
-    Runs the same load as validation, with the same Fabric placeholders, and
-    keeps the children weevr-core resolved so plans can be built from them.
+    Runs the same load as validation, with the same Fabric placeholders as
+    the Fabric context, and keeps the children weevr-core resolved so plans
+    can be built from them.
 
     Args:
         path: The ``.thread``, ``.weave``, or ``.loom`` file.
@@ -28,4 +29,4 @@ def load_resolved(path: Path, *, project_root: Path | None = None) -> LoadedConf
     Raises:
         weevr.errors.WeevError: If the config fails to load.
     """
-    return _core_load_resolved(path, runtime_params=FABRIC_PLACEHOLDERS, project_root=project_root)
+    return _core_load_resolved(path, project_root=project_root, fabric_context=FABRIC_PLACEHOLDERS)

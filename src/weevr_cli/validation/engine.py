@@ -6,7 +6,7 @@ import logging
 import re
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import ValidationError
 from weevr.config import load_config
@@ -21,14 +21,13 @@ from weevr.errors import (
 from weevr_cli.validation.results import ValidationIssue
 
 # There is no Fabric runtime on a workstation or CI runner, so ${fabric.x}
-# references get placeholder strings. weevr-core only resolves the nested
-# form; a flat "fabric.workspace_id" key is ignored.
-FABRIC_PLACEHOLDERS: dict[str, Any] = {
-    "fabric": {
-        "workspace_id": "<fabric.workspace_id>",
-        "lakehouse_id": "<fabric.lakehouse_id>",
-        "workspace_name": "<fabric.workspace_name>",
-    }
+# references get placeholder strings. weevr-core takes them as the load's
+# Fabric context; passed as runtime params instead, the references stay
+# unresolved and the unused "fabric" param draws a warning of its own.
+FABRIC_PLACEHOLDERS: dict[str, str] = {
+    "workspace_id": "<fabric.workspace_id>",
+    "lakehouse_id": "<fabric.lakehouse_id>",
+    "workspace_name": "<fabric.workspace_name>",
 }
 
 _NO_PROJECT_HINT = "(run from inside a .weevr project so references resolve)"
@@ -160,7 +159,7 @@ def validate_file(path: Path, *, project_root: Path | None = None) -> list[Valid
         The issues found; empty when the file loads cleanly.
     """
     try:
-        load_config(path, runtime_params=FABRIC_PLACEHOLDERS, project_root=project_root)
+        load_config(path, project_root=project_root, fabric_context=FABRIC_PLACEHOLDERS)
     except WeevError as exc:
         return _issues_from_exception(exc, path, project_root)
     except LOAD_FAILURES as exc:
