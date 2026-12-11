@@ -26,6 +26,9 @@ weevr 2.0 projects, from the project root to new files.
 - **`cli.yaml` with no settings counts as none.** The file `weevr init` writes has its
   settings commented out; it no longer fails `status` and `deploy` with `config_invalid`.
   `weevr init` keeps an existing `.weevr/cli.yaml` and adds only `weevr.yaml`.
+- **Loading a project from a plain folder.** weevr finds a project by name only in a
+  `.weevr` folder. When the project folder has no `.weevr` suffix, `deploy` and `status`
+  now print a note with the path to load it by in a Fabric notebook.
 - **No stray warning on fresh projects.** `validate` (and `deploy`'s pre-deploy check) no
   longer warns that a `fabric` runtime parameter is unused. `${fabric.workspace_id}`,
   `${fabric.lakehouse_id}` and `${fabric.workspace_name}` resolve to placeholders again.

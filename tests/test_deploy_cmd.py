@@ -24,9 +24,10 @@ def _setup_project(
     tmp_path: Path,
     *,
     deploy_ignore: str | None = None,
+    folder: str = "test-project.weevr",
 ) -> Path:
     """Create a minimal weevr project with config and chdir into it."""
-    proj = tmp_path / "test-project.weevr"
+    proj = tmp_path / folder
     write_weevr_yaml(proj)
     weevr_dir = proj / ".weevr"
     weevr_dir.mkdir()
@@ -301,6 +302,41 @@ class TestDeployTargetHeader:
         assert result.exit_code == 0, result.output
         assert "Deploy target:" in result.output
         assert "dev" in result.output
+        assert "Context(spark," not in result.output
+
+    def test_plain_folder_gets_load_note(
+        self, mock_azure: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.chdir(_setup_project(tmp_path, folder="test_project"))
+        result = runner.invoke(
+            app, ["deploy", "--dry-run", "--skip-validation"], catch_exceptions=False
+        )
+        assert result.exit_code == 0, result.output
+        assert "Context(spark," in result.output
+        assert "/lakehouse/default/Files/weevr/test/test_project" in result.output
+        assert "test_project.weevr" in result.output
+
+    def test_load_note_prints_bracketed_folder_literally(
+        self, mock_azure: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.chdir(_setup_project(tmp_path, folder="proj[bold]"))
+        result = runner.invoke(
+            app, ["deploy", "--dry-run", "--skip-validation"], catch_exceptions=False
+        )
+        assert result.exit_code == 0, result.output
+        assert "/lakehouse/default/Files/weevr/test/proj[bold]" in result.output
+        assert "proj[bold].weevr" in result.output
+
+    def test_json_has_no_load_note(
+        self, mock_azure: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.chdir(_setup_project(tmp_path, folder="test_project"))
+        result = runner.invoke(
+            app, ["--json", "deploy", "--dry-run", "--skip-validation"], catch_exceptions=False
+        )
+        assert result.exit_code == 0, result.output
+        json.loads(result.output)
+        assert "Context(spark," not in result.output
 
 
 class TestDeployJsonOutput:

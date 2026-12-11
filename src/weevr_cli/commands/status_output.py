@@ -8,6 +8,7 @@ from rich.console import Console
 
 from weevr_cli.commands.status_models import StatusEntry, aggregate_non_weevr
 from weevr_cli.deploy.models import DeployTarget
+from weevr_cli.deploy.output import render_load_note
 
 _STATUS_STYLES: dict[str, str] = {
     "+": "green",
@@ -29,6 +30,7 @@ def print_status_header(target: DeployTarget, console: Console) -> None:
     console.print(f"  Workspace: {target.workspace_id}")
     console.print(f"  Lakehouse: {target.lakehouse_id or target.lakehouse_name}")
     console.print(f"  Remote path: {target.remote_subpath}")
+    render_load_note(target, console)
     console.print()
 
 

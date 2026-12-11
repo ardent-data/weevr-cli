@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from weevr_cli.deploy.models import (
@@ -33,6 +34,21 @@ def render_target_header(target: DeployTarget, console: Console) -> None:
         f"  workspace={target.workspace_id}"
         f"  lakehouse={lakehouse}"
         f"  path={target.remote_subpath}"
+    )
+    render_load_note(target, console)
+
+
+def render_load_note(target: DeployTarget, console: Console) -> None:
+    """Tell the user how to load a project weevr can't find by name."""
+    if target.loads_by_name:
+        return
+    console.print(
+        "[yellow]Note:[/yellow] weevr finds a project by name only in a folder ending in"
+        " .weevr. Load this one by path, with this lakehouse as the notebook's default:"
+        f' Context(spark, "{escape(target.notebook_path)}"); or rename the folder to'
+        f" {escape(target.project_folder or '')}.weevr.",
+        highlight=False,
+        soft_wrap=True,
     )
 
 

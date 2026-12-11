@@ -71,6 +71,12 @@ UUID) and `name`. The name comes from the folder name, made safe for use as a sc
     only a convention: any folder holding `weevr.yaml` is a project, and `weevr init .` works
     in any folder.
 
+    In Fabric, though, weevr finds a project by name only in a folder ending in `.weevr`.
+    A project in a plain folder deploys under that folder's name and is loaded by its path,
+    for example `Context(spark, "/lakehouse/default/Files/my-project")` with the lakehouse
+    attached as the notebook's default. `weevr deploy` and `weevr status` print a note with
+    the path when this applies.
+
 !!! warning "weevr 1.x projects"
     A weevr 1.x project (a `.weevr` folder with `.weevr/cli.yaml` and no `weevr.yaml`) is
     not a weevr 2.0 project. weevr-cli 3.0 stops on it with the error code `v1_project`. Keep

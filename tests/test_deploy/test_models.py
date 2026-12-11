@@ -16,6 +16,28 @@ from weevr_cli.deploy.models import (
 
 
 class TestDeployTarget:
+    def test_weevr_folder_loads_by_name(self) -> None:
+        target = DeployTarget(workspace_id="ws", lakehouse_id="lh", project_folder="demo.weevr")
+        assert target.loads_by_name is True
+
+    def test_plain_folder_does_not_load_by_name(self) -> None:
+        target = DeployTarget(workspace_id="ws", lakehouse_id="lh", project_folder="e2e_plain")
+        assert target.loads_by_name is False
+        assert target.notebook_path == "/lakehouse/default/Files/e2e_plain"
+
+    def test_notebook_path_includes_prefix(self) -> None:
+        target = DeployTarget(
+            workspace_id="ws",
+            lakehouse_id="lh",
+            path_prefix="weevr/test",
+            project_folder="e2e_plain",
+        )
+        assert target.notebook_path == "/lakehouse/default/Files/weevr/test/e2e_plain"
+
+    def test_no_project_folder_loads_by_name(self) -> None:
+        target = DeployTarget(workspace_id="ws", lakehouse_id="lh")
+        assert target.loads_by_name is True
+
     def test_onelake_account_url(self) -> None:
         target = DeployTarget(workspace_id="ws-id", lakehouse_id="lh-id")
         assert target.onelake_account_url == "https://onelake.dfs.fabric.microsoft.com"
