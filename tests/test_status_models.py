@@ -89,6 +89,21 @@ class TestActionsToStatusEntries:
         assert entries[3].is_weevr is True  # .warp
         assert entries[4].is_weevr is False  # .csv
 
+    def test_project_and_yaml_documents_are_weevr(self) -> None:
+        actions = [
+            DeployAction(Path("weevr.yaml"), "weevr.yaml", ActionType.SKIP, ""),
+            DeployAction(Path("shared/params.yaml"), "shared/params.yaml", ActionType.SKIP, ""),
+            DeployAction(None, "old/lookup.yml", ActionType.DELETE, "remote only"),
+        ]
+        entries = actions_to_status_entries(actions)
+        assert [e.is_weevr for e in entries] == [True, True, True]
+
+    def test_status_and_clean_share_one_rule(self) -> None:
+        from weevr_cli.commands import status_models
+        from weevr_cli.deploy import diff
+
+        assert status_models.WEEVR_EXTENSIONS is diff.WEEVR_EXTENSIONS
+
 
 class TestPartitionEntries:
     """Tests for partition function."""

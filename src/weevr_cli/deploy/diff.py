@@ -6,14 +6,13 @@ import pathspec
 
 from weevr_cli.deploy.collector import LocalFile
 from weevr_cli.deploy.models import (
+    WEEVR_EXTENSIONS,
     ActionType,
     DeployAction,
     DeployPlan,
     DeployTarget,
     RemoteFile,
 )
-
-WEEVR_EXTENSIONS = {".thread", ".weave", ".loom", ".warp", ".yaml", ".yml"}
 
 
 def compute_diff(
