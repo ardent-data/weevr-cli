@@ -26,7 +26,9 @@
     "mounts": [
         "source=weevr-cli-gh-${devcontainerId},target=/home/vscode/.config/gh,type=volume",
         "source=weevr-cli-claude-${devcontainerId},target=/home/vscode/.claude,type=volume",
-        "source=weevr-cli-codex-${devcontainerId},target=/home/vscode/.codex,type=volume"
+        "source=weevr-cli-codex-${devcontainerId},target=/home/vscode/.codex,type=volume",
+        "source=weevr-cli-azure-${devcontainerId},target=/home/vscode/.azure,type=volume",
+        "source=weevr-cli-fab-${devcontainerId},target=/home/vscode/.config/fab,type=volume"
     ],
 
     "containerEnv": {
@@ -35,9 +37,12 @@
 
     "postCreateCommand": {
         "safe-dir": "git config --global --add safe.directory /workspaces/weevr-cli",
-        "volumes": "sudo chown -R vscode:vscode /home/vscode/.config/gh /home/vscode/.claude /home/vscode/.codex",
+        "volumes": "sudo chown -R vscode:vscode /home/vscode/.config/gh /home/vscode/.claude /home/vscode/.codex /home/vscode/.azure /home/vscode/.config/fab",
         "gtr": "git clone https://github.com/coderabbitai/git-worktree-runner.git /home/vscode/.gtr && sudo ln -sf /home/vscode/.gtr/bin/git-gtr /usr/local/bin/git-gtr && sudo ln -sf /home/vscode/.gtr/bin/gtr /usr/local/bin/gtr",
-        "deps": "uv sync --dev"
+        "deps": "uv sync --dev",
+        // Azure CLI (az) and Fabric CLI (fab) for testing deploys against a real
+        // workspace. az also gives DefaultAzureCredential a login to use.
+        "fabric-tools": "uv tool install --python 3.12 azure-cli && uv tool install --python 3.12 ms-fabric-cli"
     },
 
     "postStartCommand": "uv sync",
