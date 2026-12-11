@@ -1,10 +1,18 @@
 # Configuration
 
-The weevr CLI is configured through two files in the `.weevr/` directory at your project root.
+A weevr project is the folder that holds `weevr.yaml` (`kind: project`); every command
+uses the nearest `weevr.yaml` at or above the folder it runs in. The folder's name doesn't
+matter — the `.weevr` suffix `weevr init` adds is a convention.
+
+The CLI's own settings live in the `.weevr/` directory at the project root. Both files are
+optional.
 
 ## `.weevr/cli.yaml`
 
-This is the main configuration file, created by `weevr init`. It defines deploy targets.
+This is the CLI's settings file, created by `weevr init`. It defines deploy targets. Without
+it, `weevr status` and `weevr deploy` take the target from `--workspace-id` with
+`--lakehouse-id` or `--lakehouse-name`; with neither, they exit with the error code
+`no_target`.
 
 ### Targets
 
@@ -51,7 +59,9 @@ If `path_prefix` is omitted, the project folder sits directly under `Files/`:
 Files/my-project.weevr/staging/stg_customers.thread
 ```
 
-The project folder name is always included because the weevr engine uses it to detect project roots on the Lakehouse.
+The remote folder is named after your local project folder, so a project in a folder named
+`demo` deploys to `Files/demo/`. The weevr engine finds the project on the Lakehouse by its
+`weevr.yaml`, not by the folder name.
 
 ### Default Target
 

@@ -13,8 +13,8 @@ A ref is a pointer from one weevr file to another:
 - A **weave** references one or more **threads** via `threads[].ref`.
 - A **loom** references one or more **weaves** via `weaves[].ref`, or by name.
 
-Refs always resolve **relative to the project root** — the directory with the
-`.weevr` suffix (e.g. `my-project.weevr/`). They never reach outside the
+Refs always resolve **relative to the project root** — the directory that holds
+`weevr.yaml` (e.g. `my-project.weevr/`). They never reach outside the
 project.
 
 ## Valid forms

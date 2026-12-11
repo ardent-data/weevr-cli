@@ -54,7 +54,7 @@ See the [Getting Started guide](https://ardent-data.github.io/weevr-cli/getting-
 
 ## Configuration
 
-The CLI reads `.weevr/cli.yaml` for deploy targets. See the [Configuration Reference](https://ardent-data.github.io/weevr-cli/configuration/) for details.
+A project is the folder holding `weevr.yaml`, which `weevr init` writes. The CLI reads `.weevr/cli.yaml` for deploy targets, or takes them from command-line flags. See the [Configuration Reference](https://ardent-data.github.io/weevr-cli/configuration/) for details.
 
 ## Requirements
 
