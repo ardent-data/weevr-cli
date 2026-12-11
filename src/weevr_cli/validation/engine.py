@@ -6,7 +6,7 @@ import logging
 import re
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import ValidationError
 from weevr.config import load_config
@@ -24,7 +24,7 @@ from weevr_cli.validation.results import ValidationIssue
 # references get placeholder strings. weevr-core takes them as the load's
 # Fabric context; passed as runtime params instead, the references stay
 # unresolved and the unused "fabric" param draws a warning of its own.
-FABRIC_PLACEHOLDERS: dict[str, Any] = {
+FABRIC_PLACEHOLDERS: dict[str, str] = {
     "workspace_id": "<fabric.workspace_id>",
     "lakehouse_id": "<fabric.lakehouse_id>",
     "workspace_name": "<fabric.workspace_name>",

@@ -1163,4 +1163,4 @@ def test_validate_fresh_example_project_has_no_warnings(
     data = json.loads(result.output)
     assert result.exit_code == 0
     assert (data["errors"], data["warnings"]) == (0, 0)
-    assert not [i for i in data["issues"] if "'fabric'" in i["message"]]
+    assert data["issues"] == []

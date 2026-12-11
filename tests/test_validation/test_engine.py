@@ -38,7 +38,7 @@ def test_valid_thread_has_no_issues(tmp_path: Path) -> None:
     assert validate_file(path, project_root=tmp_path) == []
 
 
-def test_fabric_references_resolve_to_placeholders(
+def test_fabric_references_load_without_warnings(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     path = _write(
