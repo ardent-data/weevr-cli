@@ -240,11 +240,13 @@ def test_validate_absolute_path_ref_rejected(
 
 
 def test_validate_no_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Empty directory returns no_files_found error."""
+    """A directory holding no documents returns no_files_found error."""
     project = _make_project(tmp_path)
+    (project / "empty").mkdir()
     monkeypatch.chdir(project)
-    result = runner.invoke(app, ["validate"])
+    result = runner.invoke(app, ["--json", "validate", "empty"])
     assert result.exit_code == 1
+    assert json.loads(result.output)["code"] == "no_files_found"
 
 
 def test_validate_skips_files_in_weevr_ignore(
@@ -968,3 +970,182 @@ def test_validate_undefined_column_set_outside_project_is_error(
     [issue] = data["issues"]
     assert issue["severity"] == "error"
     assert "undefined column set 'std'" in issue["message"]
+
+
+# weevr 2.0 documents: each declares its kind in the envelope.
+_V2_THREAD = (
+    'kind: thread\nconfig_version: "2.0"\n'
+    "sources: {raw: {type: csv, path: Files/raw.csv}}\n"
+    "target: {path: Tables/raw}\n"
+)
+_V2_BROKEN_THREAD = 'kind: thread\nconfig_version: "2.0"\nsources: {}\n'
+_V2_WEAVE = 'kind: weave\nconfig_version: "2.0"\nthreads: [{ref: staging/stg.thread}]\n'
+_V2_LOOM = 'kind: loom\nconfig_version: "2.0"\nweaves: [{ref: staging.weave}]\n'
+_V2_CHAIN = {
+    "staging/stg.thread": _V2_THREAD,
+    "staging.weave": _V2_WEAVE,
+    "daily.loom": _V2_LOOM,
+}
+
+
+def _issue_files(data: dict, severity: str | None = None) -> set[str]:
+    return {i["file"] for i in data["issues"] if severity is None or i["severity"] == severity}
+
+
+def test_validate_yaml_document_declaring_a_kind_is_validated(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(tmp_path, {**_V2_CHAIN, "staging/raw.yaml": _V2_BROKEN_THREAD})
+    monkeypatch.chdir(project)
+    data = _json_validate([])
+    assert data["exit_code"] == 1
+    assert _issue_files(data, "error") == {"staging/raw.yaml"}
+
+
+def test_validate_typed_file_without_a_kind_is_still_validated(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(tmp_path, {**_V2_CHAIN, "staging/odd.thread": "- not a mapping\n"})
+    monkeypatch.chdir(project)
+    data = _json_validate([])
+    assert data["exit_code"] == 1
+    assert "staging/odd.thread" in _issue_files(data, "error")
+
+
+def test_validate_skips_dot_directories_and_platform_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(
+        tmp_path,
+        {
+            **_V2_CHAIN,
+            ".scratch/wip.thread": _V2_BROKEN_THREAD,
+            ".scratch/wip.yaml": _V2_BROKEN_THREAD,
+            ".platform": '{"metadata": {"type": "Lakehouse"}}\n',
+        },
+    )
+    monkeypatch.chdir(project)
+    data = _json_validate([])
+    assert data["exit_code"] == 0, data
+    assert data["files_checked"] == 4
+    assert not {f for f in _issue_files(data) if f.startswith(".")}
+
+
+def test_validate_project_scan_includes_weevr_yaml(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(tmp_path)
+    (project / "weevr.yaml").write_text('kind: project\nconfig_version: "2.0"\nname: p\n')
+    monkeypatch.chdir(project)
+    data = _json_validate([])
+    assert data["exit_code"] == 1
+    assert data["files_checked"] == 1
+    assert _issue_files(data, "error") == {"weevr.yaml"}
+
+
+def test_validate_project_with_only_weevr_yaml_passes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(tmp_path)
+    monkeypatch.chdir(project)
+    data = _json_validate([])
+    assert data["exit_code"] == 0, data
+    assert data["files_checked"] == 1
+
+
+def test_validate_does_not_report_weevr_yaml_or_params_as_orphans(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(
+        tmp_path, {**_V2_CHAIN, "params.yaml": 'kind: params\nconfig_version: "2.0"\n'}
+    )
+    monkeypatch.chdir(project)
+    data = _json_validate([])
+    assert data["exit_code"] == 0, data
+    assert data["files_checked"] == 5
+    assert not _issue_files(data) & {"weevr.yaml", "params.yaml"}
+
+
+_V2_SET_THREAD = (
+    'kind: thread\nconfig_version: "2.0"\n'
+    "sources: {fact: {type: csv, path: data/fact.csv}}\n"
+    "steps:\n  - rename: {column_set: std}\n"
+    "target: {path: Tables/fact_b}\n"
+    "write: {mode: overwrite}\n"
+)
+_V2_SALES_WEAVE = 'kind: weave\nconfig_version: "2.0"\nthreads: [{ref: b/fact.thread}]\n'
+_V2_LOOM_WITH_SET = (
+    'kind: loom\nconfig_version: "2.0"\n'
+    "column_sets:\n  std: {source: {type: yaml, path: mappings/std.yaml}}\n"
+    "weaves: [{ref: b/sales.yaml}]\n"
+)
+
+
+@pytest.mark.parametrize(
+    "args", [pytest.param(["b/sales.yaml"], id="weave"), pytest.param([], id="project-scan")]
+)
+def test_validate_yaml_weave_gets_loom_supplied_column_sets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, args: list[str]
+) -> None:
+    """A kind: weave document named .yaml is treated as a weave, by path or in a scan."""
+    project = _make_project(
+        tmp_path,
+        {
+            "b/fact.thread": _V2_SET_THREAD,
+            "b/sales.yaml": _V2_SALES_WEAVE,
+            "b/main.loom": _V2_LOOM_WITH_SET,
+        },
+    )
+    monkeypatch.chdir(project)
+    data = _json_validate(args)
+    weave_issues = [i for i in data["issues"] if i["file"] == "b/sales.yaml"]
+    assert [i["severity"] for i in weave_issues] == ["warning"]
+    assert "b/fact.thread" not in _issue_files(data, "error")
+
+
+def test_validate_plan_checks_key_on_declared_kind(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Plan checks run for documents declaring weave or loom, whatever their name."""
+    project = _make_project(
+        tmp_path,
+        {
+            "staging/stg.thread": _V2_THREAD,
+            "flows/staging.yaml": _V2_WEAVE,
+            "flows/daily.yaml": _V2_LOOM.replace("staging.weave", "flows/staging.yaml"),
+        },
+    )
+    checked: list[str] = []
+
+    def spy(path: Path, *, project_root: Path | None = None) -> list:
+        checked.append(path.relative_to(project).as_posix())
+        return []
+
+    monkeypatch.setattr("weevr_cli.commands.validate.check_resolved", spy)
+    monkeypatch.setattr("weevr_cli.commands.validate.validate_file", lambda *a, **k: [])
+    monkeypatch.chdir(project)
+    _json_validate([])
+    assert checked == ["flows/daily.yaml", "flows/staging.yaml"]
+    checked.clear()
+    _json_validate(["flows/staging.yaml"])
+    assert checked == ["flows/staging.yaml"]
+
+
+def test_validate_ignore_filters_yaml_documents_but_explicit_path_bypasses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(
+        tmp_path,
+        {
+            **_V2_CHAIN,
+            "scratch/wip.yaml": _V2_BROKEN_THREAD,
+            ".weevrignore": "scratch/\n",
+        },
+    )
+    monkeypatch.chdir(project)
+    scan = _json_validate([])
+    assert scan["exit_code"] == 0, scan
+    assert "scratch/wip.yaml" not in _issue_files(scan)
+    explicit = _json_validate(["scratch/wip.yaml"])
+    assert explicit["exit_code"] == 1
+    assert _issue_files(explicit, "error") == {"scratch/wip.yaml"}

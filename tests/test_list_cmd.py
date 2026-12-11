@@ -251,3 +251,16 @@ class TestListEdgeCases:
         result = runner.invoke(app, ["list"])
         assert result.exit_code == 0
         assert "wip.thread" in result.output
+
+    def test_yaml_documents_listed_by_kind(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        project = _make_project(tmp_path)
+        _write_yaml(project / "threads" / "raw.yaml", {"kind": "thread", "config_version": "2.0"})
+        _write_yaml(project / ".hidden" / "wip.thread", {"kind": "thread"})
+        monkeypatch.chdir(project)
+
+        result = runner.invoke(app, ["--json", "list", "--format", "table"])
+        assert result.exit_code == 0, result.output
+        paths = {row["path"] for row in json.loads(result.output)["files"]}
+        assert paths == {"threads/raw.yaml"}

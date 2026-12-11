@@ -70,8 +70,9 @@ def test_validate_no_files_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 
 def test_validate_no_files_json(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     write_weevr_yaml(tmp_path)
+    (tmp_path / "empty").mkdir()
     monkeypatch.chdir(tmp_path)
-    result = runner.invoke(app, ["--json", "validate"])
+    result = runner.invoke(app, ["--json", "validate", "empty"])
     assert result.exit_code == 1
     combined = result.output + (result.stderr or "")
     assert "no_files_found" in combined
@@ -223,7 +224,8 @@ def test_validate_works_without_cli_yaml(tmp_path: Path, monkeypatch: pytest.Mon
     monkeypatch.chdir(project)
     result = runner.invoke(app, ["--json", "validate"])
     assert _error_code(result) is None
-    assert json.loads(result.stdout)["files_checked"] == 1
+    # weevr.yaml and stg.thread
+    assert json.loads(result.stdout)["files_checked"] == 2
 
 
 def _make_layout(kind: str, tmp_path: Path) -> Path:
