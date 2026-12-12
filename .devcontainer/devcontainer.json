@@ -16,7 +16,6 @@
         "ghcr.io/devcontainers/features/github-cli:1": {},
         "ghcr.io/devcontainers/features/copilot-cli:1": {},
         "ghcr.io/devcontainers/features/node:1": {},
-        "ghcr.io/anthropics/devcontainer-features/claude-code:1": {},
         "ghcr.io/jsburckhardt/devcontainer-features/uv:1": {},
         "ghcr.io/jsburckhardt/devcontainer-features/codex:1": {},
         "ghcr.io/devcontainers-extra/features/actionlint:1": {},
@@ -42,7 +41,10 @@
         "deps": "uv sync --dev",
         // Azure CLI (az) and Fabric CLI (fab) for testing deploys against a real
         // workspace. az also gives DefaultAzureCredential a login to use.
-        "fabric-tools": "uv tool install --python 3.12 azure-cli && uv tool install --python 3.12 ms-fabric-cli"
+        "fabric-tools": "uv tool install --python 3.12 azure-cli && uv tool install --python 3.12 ms-fabric-cli",
+        // The claude CLI from its native installer, into ~/.local/bin for vscode. An npm global
+        // installed as root can't update itself; sign-in stays on the ~/.claude volume.
+        "claude": "curl -fsSL https://claude.ai/install.sh | bash"
     },
 
     "postStartCommand": "uv sync",
