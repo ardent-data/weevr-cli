@@ -58,12 +58,6 @@ WEEVR_CORE_2_PENDING: frozenset[str] = frozenset(
         "tests/test_validate.py::test_validate_weave_scoped_column_set_passes_strict[single-file]",
         "tests/test_validate.py::test_validate_weave_scoped_lookup_passes_strict[project-scan]",
         "tests/test_validate.py::test_validate_weave_scoped_lookup_passes_strict[single-file]",
-        "tests/test_validation/test_semantic.py::test_dependency_cycle_is_error",
-        "tests/test_validation/test_semantic.py::test_inline_thread_issue_goes_on_weave_file",
-        "tests/test_validation/test_semantic.py::test_loom_attributes_plan_issue_to_weave_file",
-        "tests/test_validation/test_semantic.py::test_same_target_writers_without_order_is_error",
-        "tests/test_validation/test_semantic.py::test_thread_scoped_execution_is_warning",
-        "tests/test_validation/test_semantic.py::test_watermark_with_overwrite_is_error_on_thread_file",
     }
 )
 
