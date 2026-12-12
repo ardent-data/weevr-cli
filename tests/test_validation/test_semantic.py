@@ -4,7 +4,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from tests.helpers import write_weevr_yaml
+import pytest
+from weevr.diagnostics import diagnostic as make_diagnostic
+from weevr.result import LoadedConfig, PlanIssue
+
+from tests.helpers import write_doc, write_weevr_yaml
 from weevr_cli.validation.engine import validate_file
 from weevr_cli.validation.semantic import check_resolved
 
@@ -13,13 +17,7 @@ def _write(root: Path, rel: str, text: str) -> Path:
     """Write a document under a project root, declaring its kind from the extension."""
     if not (root / "weevr.yaml").exists():
         write_weevr_yaml(root)
-    path = root / rel
-    path.parent.mkdir(parents=True, exist_ok=True)
-    kind = path.suffix.lstrip(".")
-    if kind in {"thread", "weave", "loom", "warp"} and not text.startswith("kind:"):
-        text = f"kind: {kind}\n{text}"
-    path.write_text(text)
-    return path
+    return write_doc(root / rel, text)
 
 
 def _thread(source: str, target: str, extra: str = "") -> str:
@@ -125,3 +123,44 @@ def test_loom_attributes_plan_issue_to_weave_file(tmp_path: Path) -> None:
 def test_config_that_fails_to_load_has_no_stage2_issues(tmp_path: Path) -> None:
     path = _write(tmp_path, "w.weave", _weave("missing.thread"))
     assert check_resolved(path, project_root=tmp_path) == []
+
+
+def _with_plan_issues(monkeypatch: pytest.MonkeyPatch, plan_issues: list[PlanIssue]) -> None:
+    """Make every resolved load report ``plan_issues`` from its plan checks."""
+    monkeypatch.setattr(LoadedConfig, "validate_plans", lambda self: plan_issues)
+
+
+def test_plan_issue_without_diagnostic_is_generic_plan_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write(tmp_path, "s/a.thread", _thread("silver.raw", "silver.a"))
+    path = _write(tmp_path, "w.weave", _weave("s/a.thread"))
+    _with_plan_issues(monkeypatch, [PlanIssue("w", "planner gave up", None)])
+    issues = check_resolved(path, project_root=tmp_path)
+    assert [(i.severity, i.code, i.file, i.message) for i in issues] == [
+        ("error", "D100", "w.weave", "planner gave up")
+    ]
+
+
+def test_plan_issue_from_another_file_drops_its_position(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A plan issue goes on the weave; a line in the thread file would point at the wrong place."""
+    thread = _write(tmp_path, "s/a.thread", _thread("silver.raw", "silver.a"))
+    path = _write(tmp_path, "w.weave", _weave("s/a.thread"))
+    cycle = make_diagnostic("D101", "cycle", file=str(thread), pointer="/target", line=3, column=9)
+    _with_plan_issues(monkeypatch, [PlanIssue("w", "cycle", None, cycle)])
+    [issue] = check_resolved(path, project_root=tmp_path)
+    assert (issue.code, issue.file) == ("D101", "w.weave")
+    assert (issue.line, issue.column, issue.pointer, issue.location) == (None, None, None, None)
+
+
+def test_plan_issue_on_the_weave_file_keeps_its_position(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write(tmp_path, "s/a.thread", _thread("silver.raw", "silver.a"))
+    path = _write(tmp_path, "w.weave", _weave("s/a.thread"))
+    cycle = make_diagnostic("D101", "cycle", file=str(path), pointer="/threads", line=3, column=1)
+    _with_plan_issues(monkeypatch, [PlanIssue("w", "cycle", None, cycle)])
+    [issue] = check_resolved(path, project_root=tmp_path)
+    assert (issue.file, issue.line, issue.location) == ("w.weave", 3, "threads")

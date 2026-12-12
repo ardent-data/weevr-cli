@@ -105,8 +105,12 @@ def check_resolved(path: Path, *, project_root: Path | None = None) -> list[Vali
         issue = issue_from_diagnostic(
             plan_diagnostic, fallback=weave_file, project_root=project_root
         )
-        # A plan failure is the weave's whatever file the planner names.
-        issue.file = weave_file
+        # A plan failure belongs to the weave, whatever file the planner names.
+        # A position in another file would point at the wrong place in this one.
+        if issue.file != weave_file:
+            issue.file = weave_file
+            issue.line = issue.column = None
+            issue.pointer = issue.location = None
         issue.message = plan_issue.message
         issues.append(issue)
 
