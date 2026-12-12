@@ -43,8 +43,10 @@
         // workspace. az also gives DefaultAzureCredential a login to use.
         "fabric-tools": "uv tool install --python 3.12 azure-cli && uv tool install --python 3.12 ms-fabric-cli",
         // The claude CLI from its native installer, into ~/.local/bin for vscode. An npm global
-        // installed as root can't update itself; sign-in stays on the ~/.claude volume.
-        "claude": "curl -fsSL https://claude.ai/install.sh | bash"
+        // installed as root can't update itself; sign-in stays on the ~/.claude volume. The
+        // volume is chowned here too, since this step runs alongside "volumes". The script is
+        // saved first so a failed download fails the step instead of piping nothing to bash.
+        "claude": "sudo chown vscode:vscode /home/vscode/.claude && curl -fsSL -o /tmp/claude-install.sh https://claude.ai/install.sh && bash /tmp/claude-install.sh"
     },
 
     "postStartCommand": "uv sync",
