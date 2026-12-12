@@ -193,10 +193,17 @@ def dedupe_issues(issues: list[ValidationIssue]) -> list[ValidationIssue]:
     A broken thread is reported when it is validated and again for every
     weave that references it; all of those name the thread's file.
     """
-    seen: set[tuple[str, str, str | None, str]] = set()
+    seen: set[tuple[object, ...]] = set()
     unique: list[ValidationIssue] = []
     for issue in issues:
-        key = (issue.severity, issue.file, issue.location, issue.message)
+        key = (
+            issue.severity,
+            issue.code,
+            issue.file,
+            issue.location,
+            issue.line,
+            issue.message,
+        )
         if key not in seen:
             seen.add(key)
             unique.append(issue)

@@ -508,7 +508,10 @@ def test_validate_json_contract(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     monkeypatch.chdir(project)
     data = _json_validate(["p.thread"])
     assert set(data) == {"exit_code", "valid", "errors", "warnings", "files_checked", "issues"}
-    assert set(data["issues"][0]) == {"severity", "file", "message", "location"}
+    assert set(data["issues"][0]) == {
+        "severity", "file", "message", "location", "code", "name",
+        "line", "column", "pointer", "hint", "docs_url",
+    }  # fmt: skip
 
 
 def test_validate_reports_orphans_when_other_files_fail(

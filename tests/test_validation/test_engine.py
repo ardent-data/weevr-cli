@@ -300,6 +300,13 @@ def test_dedupe_issues_keeps_first_occurrence() -> None:
     assert dedupe_issues([a, d, b, c]) == [a, d, c]
 
 
+def test_dedupe_issues_keeps_different_codes_and_lines() -> None:
+    a = ValidationIssue("error", "Bad", "t.thread", code="C103", line=4)
+    b = ValidationIssue("error", "Bad", "t.thread", code="C110", line=4)
+    c = ValidationIssue("error", "Bad", "t.thread", code="C103", line=9)
+    assert dedupe_issues([a, b, c, a]) == [a, b, c]
+
+
 @pytest.mark.parametrize("ref", ['"/"', '""', "../outside.thread", "/staging/a.thread"])
 def test_bad_ref_forms_are_reported_on_the_weave(tmp_path: Path, ref: str) -> None:
     _write(tmp_path, "staging/a.thread", GOOD_THREAD)
