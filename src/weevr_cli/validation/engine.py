@@ -157,6 +157,7 @@ def validate_file(path: Path, *, project_root: Path | None = None) -> list[Valid
 # weevr-core reports a rename step whose column set no visible scope defines
 # as R124, but names the set only in the message. The loom-supplied column set
 # check reads it from there; if the wording changes, the error is reported as is.
+UNDEFINED_COLUMN_SET = "R124"
 _UNDEFINED_COLUMN_SET = re.compile(r"references undefined column set '([^']+)'")
 
 
