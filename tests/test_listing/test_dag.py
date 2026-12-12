@@ -20,15 +20,17 @@ runner = CliRunner()
 
 def _thread(source: str, target: str) -> dict:  # type: ignore[type-arg]
     return {
-        "config_version": "1.0",
+        "config_version": "2.0",
         "sources": {"main": {"type": "delta", "alias": source}},
         "target": {"alias": target},
     }
 
 
 def _write(path: Path, data: dict) -> None:  # type: ignore[type-arg]
+    """Write a document, declaring its kind from the extension."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(yaml.dump(data), encoding="utf-8")
+    data = {"kind": path.suffix.lstrip("."), **data}
+    path.write_text(yaml.dump(data, sort_keys=False), encoding="utf-8")
 
 
 def _make_project(tmp_path: Path) -> Path:
@@ -46,7 +48,7 @@ def _make_project(tmp_path: Path) -> Path:
     _write(
         project / "staging.weave",
         {
-            "config_version": "1.0",
+            "config_version": "2.0",
             "threads": [
                 {"ref": "staging/a.thread"},
                 {"ref": "staging/b.thread"},
@@ -98,12 +100,12 @@ def test_loom_inline_weave_is_listed_under_loom(tmp_path: Path) -> None:
     _write(
         project / "daily.loom",
         {
-            "config_version": "1.0",
+            "config_version": "2.0",
             "weaves": [
                 {"ref": "staging.weave"},
                 {
                     "name": "extra",
-                    "config_version": "1.0",
+                    "config_version": "2.0",
                     "threads": [{"ref": "staging/d.thread"}],
                 },
             ],
@@ -135,7 +137,7 @@ def test_list_dag_command_failure_exits_nonzero(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     project = _make_project(tmp_path)
-    _write(project / "staging" / "b.thread", {"config_version": "1.0", "sources": {}})
+    _write(project / "staging" / "b.thread", {"config_version": "2.0", "sources": {}})
     monkeypatch.chdir(project)
     result = runner.invoke(app, ["list", "--format", "dag"])
     assert result.exit_code == 1
@@ -143,7 +145,7 @@ def test_list_dag_command_failure_exits_nonzero(
 
 def test_unloadable_loom_raises_dag_error(tmp_path: Path) -> None:
     project = _make_project(tmp_path)
-    (project / "num.loom").write_text('config_version: "1.0"\nweaves:\n  - ref: 7\n')
+    (project / "num.loom").write_text('kind: loom\nconfig_version: "2.0"\nweaves:\n  - ref: 7\n')
     with pytest.raises(DagError, match="num.loom"):
         build_weave_plans(project, build_dependency_graph(project))
 
@@ -151,7 +153,7 @@ def test_unloadable_loom_raises_dag_error(tmp_path: Path) -> None:
 def test_dot_slash_loom_ref_does_not_duplicate_weave(tmp_path: Path) -> None:
     project = _make_project(tmp_path)
     _write(
-        project / "daily.loom", {"config_version": "1.0", "weaves": [{"ref": "./staging.weave"}]}
+        project / "daily.loom", {"config_version": "2.0", "weaves": [{"ref": "./staging.weave"}]}
     )
     plans = build_weave_plans(project, build_dependency_graph(project))
     assert [(p.file, p.weave) for p in plans] == [("staging.weave", "staging")]

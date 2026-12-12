@@ -130,6 +130,16 @@ writing the same target without an explicit order. Problems are reported
 against the file that contains them, even when they are found while loading
 a weave or loom.
 
+Each problem is printed under its file with its position, a code you can look up, and often a
+hint:
+
+```
+staging/stg_customers.thread
+  31:3  error    C103 invalid-value  Input should be 'auto' or 'explicit'
+```
+
+See [Validation Output](cli/diagnostics.md) for the codes and the `--json` format.
+
 Use `--strict` to treat warnings as errors:
 
 ```bash

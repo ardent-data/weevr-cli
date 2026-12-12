@@ -4,19 +4,25 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+from weevr.diagnostics import diagnostic as make_diagnostic
+from weevr.result import LoadedConfig, PlanIssue
+
+from tests.helpers import write_doc, write_weevr_yaml
+from weevr_cli.validation.engine import validate_file
 from weevr_cli.validation.semantic import check_resolved
 
 
 def _write(root: Path, rel: str, text: str) -> Path:
-    path = root / rel
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text)
-    return path
+    """Write a document under a project root, declaring its kind from the extension."""
+    if not (root / "weevr.yaml").exists():
+        write_weevr_yaml(root)
+    return write_doc(root / rel, text)
 
 
 def _thread(source: str, target: str, extra: str = "") -> str:
     return (
-        'config_version: "1.0"\n'
+        'config_version: "2.0"\n'
         f"sources: {{main: {{type: delta, alias: {source}}}}}\n"
         f"target: {{alias: {target}}}\n"
         f"{extra}"
@@ -25,7 +31,7 @@ def _thread(source: str, target: str, extra: str = "") -> str:
 
 def _weave(*refs: str, extra: str = "") -> str:
     lines = "".join(f"  - ref: {r}\n" for r in refs)
-    return f'config_version: "1.0"\nthreads:\n{lines}{extra}'
+    return f'config_version: "2.0"\nthreads:\n{lines}{extra}'
 
 
 _WATERMARK_OVERWRITE = (
@@ -43,7 +49,7 @@ def test_clean_weave_has_no_issues(tmp_path: Path) -> None:
     )
     inline = (
         "  - name: inline_one\n"
-        '    config_version: "1.0"\n'
+        '    config_version: "2.0"\n'
         "    sources: {main: {type: delta, alias: silver.b}}\n"
         "    target: {alias: silver.c}\n"
     )
@@ -52,39 +58,33 @@ def test_clean_weave_has_no_issues(tmp_path: Path) -> None:
 
 
 def test_watermark_with_overwrite_is_error_on_thread_file(tmp_path: Path) -> None:
+    """weevr-core 2 rejects this at load, so the plan-time pass adds nothing."""
     _write(tmp_path, "s/inc.thread", _thread("silver.raw", "silver.inc", _WATERMARK_OVERWRITE))
     path = _write(tmp_path, "w.weave", _weave("s/inc.thread"))
-    issues = check_resolved(path, project_root=tmp_path)
-    assert len(issues) == 1
-    assert issues[0].severity == "error"
-    assert issues[0].file == "s/inc.thread"
-    assert "incremental_watermark" in issues[0].message
-    assert not issues[0].message.startswith("ERROR")
+    issues = validate_file(path, project_root=tmp_path)
+    assert [(i.severity, i.code, i.file) for i in issues] == [("error", "C482", "s/inc.thread")]
+    assert check_resolved(path, project_root=tmp_path) == []
 
 
 def test_inline_thread_issue_goes_on_weave_file(tmp_path: Path) -> None:
     inline = (
         "  - name: inc\n"
-        '    config_version: "1.0"\n'
+        '    config_version: "2.0"\n'
         "    sources: {main: {type: delta, alias: silver.raw}}\n"
         "    target: {alias: silver.inc}\n"
         "    load: {mode: incremental_watermark, watermark_column: ts, watermark_type: timestamp}\n"
         "    write: {mode: overwrite}\n"
     )
-    path = _write(tmp_path, "w.weave", 'config_version: "1.0"\nthreads:\n' + inline)
-    issues = check_resolved(path, project_root=tmp_path)
-    assert [(i.severity, i.file) for i in issues] == [("error", "w.weave")]
+    path = _write(tmp_path, "w.weave", 'config_version: "2.0"\nthreads:\n' + inline)
+    issues = validate_file(path, project_root=tmp_path)
+    assert [(i.severity, i.code, i.file) for i in issues] == [("error", "C482", "w.weave")]
 
 
 def test_thread_scoped_execution_is_warning(tmp_path: Path) -> None:
     _write(tmp_path, "s/a.thread", _thread("silver.raw", "silver.a", "execution: {trace: true}\n"))
     path = _write(tmp_path, "w.weave", _weave("s/a.thread"))
     issues = check_resolved(path, project_root=tmp_path)
-    assert len(issues) == 1
-    assert issues[0].severity == "warning"
-    assert issues[0].file == "w.weave"
-    assert "execution block" in issues[0].message
-    assert not issues[0].message.startswith("WARN")
+    assert [(i.severity, i.code, i.file) for i in issues] == [("warning", "C491", "w.weave")]
 
 
 def test_same_target_writers_without_order_is_error(tmp_path: Path) -> None:
@@ -92,9 +92,7 @@ def test_same_target_writers_without_order_is_error(tmp_path: Path) -> None:
     _write(tmp_path, "s/b.thread", _thread("silver.two", "silver.same"))
     path = _write(tmp_path, "w.weave", _weave("s/a.thread", "s/b.thread"))
     issues = check_resolved(path, project_root=tmp_path)
-    assert len(issues) == 1
-    assert issues[0].severity == "error"
-    assert issues[0].file == "w.weave"
+    assert [(i.severity, i.code, i.file) for i in issues] == [("error", "D102", "w.weave")]
     assert "silver.same" in issues[0].message
 
 
@@ -104,9 +102,7 @@ def test_dependency_cycle_is_error(tmp_path: Path) -> None:
     _write(tmp_path, "s/c.thread", _thread("silver.y", "silver.z"))
     path = _write(tmp_path, "w.weave", _weave("s/a.thread", "s/b.thread", "s/c.thread"))
     issues = check_resolved(path, project_root=tmp_path)
-    assert len(issues) == 1
-    assert issues[0].severity == "error"
-    assert "Circular dependency" in issues[0].message
+    assert [(i.severity, i.code, i.file) for i in issues] == [("error", "D101", "w.weave")]
 
 
 def test_loom_attributes_plan_issue_to_weave_file(tmp_path: Path) -> None:
@@ -116,12 +112,55 @@ def test_loom_attributes_plan_issue_to_weave_file(tmp_path: Path) -> None:
     _write(tmp_path, "s/c.thread", _thread("silver.raw", "silver.c"))
     _write(tmp_path, "good.weave", _weave("s/c.thread"))
     path = _write(
-        tmp_path, "daily.loom", 'config_version: "1.0"\nweaves:\n  - ref: w/bad.weave\n  - good\n'
+        tmp_path,
+        "daily.loom",
+        'config_version: "2.0"\nweaves:\n  - ref: w/bad.weave\n  - ref: good.weave\n',
     )
     issues = check_resolved(path, project_root=tmp_path)
-    assert [(i.severity, i.file) for i in issues] == [("error", "w/bad.weave")]
+    assert [(i.severity, i.code, i.file) for i in issues] == [("error", "D102", "w/bad.weave")]
 
 
 def test_config_that_fails_to_load_has_no_stage2_issues(tmp_path: Path) -> None:
     path = _write(tmp_path, "w.weave", _weave("missing.thread"))
     assert check_resolved(path, project_root=tmp_path) == []
+
+
+def _with_plan_issues(monkeypatch: pytest.MonkeyPatch, plan_issues: list[PlanIssue]) -> None:
+    """Make every resolved load report ``plan_issues`` from its plan checks."""
+    monkeypatch.setattr(LoadedConfig, "validate_plans", lambda self: plan_issues)
+
+
+def test_plan_issue_without_diagnostic_is_generic_plan_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write(tmp_path, "s/a.thread", _thread("silver.raw", "silver.a"))
+    path = _write(tmp_path, "w.weave", _weave("s/a.thread"))
+    _with_plan_issues(monkeypatch, [PlanIssue("w", "planner gave up", None)])
+    issues = check_resolved(path, project_root=tmp_path)
+    assert [(i.severity, i.code, i.file, i.message) for i in issues] == [
+        ("error", "D100", "w.weave", "planner gave up")
+    ]
+
+
+def test_plan_issue_from_another_file_drops_its_position(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A plan issue goes on the weave; a line in the thread file would point at the wrong place."""
+    thread = _write(tmp_path, "s/a.thread", _thread("silver.raw", "silver.a"))
+    path = _write(tmp_path, "w.weave", _weave("s/a.thread"))
+    cycle = make_diagnostic("D101", "cycle", file=str(thread), pointer="/target", line=3, column=9)
+    _with_plan_issues(monkeypatch, [PlanIssue("w", "cycle", None, cycle)])
+    [issue] = check_resolved(path, project_root=tmp_path)
+    assert (issue.code, issue.file) == ("D101", "w.weave")
+    assert (issue.line, issue.column, issue.pointer, issue.location) == (None, None, None, None)
+
+
+def test_plan_issue_on_the_weave_file_keeps_its_position(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write(tmp_path, "s/a.thread", _thread("silver.raw", "silver.a"))
+    path = _write(tmp_path, "w.weave", _weave("s/a.thread"))
+    cycle = make_diagnostic("D101", "cycle", file=str(path), pointer="/threads", line=3, column=1)
+    _with_plan_issues(monkeypatch, [PlanIssue("w", "cycle", None, cycle)])
+    [issue] = check_resolved(path, project_root=tmp_path)
+    assert (issue.file, issue.line, issue.location) == ("w.weave", 3, "threads")

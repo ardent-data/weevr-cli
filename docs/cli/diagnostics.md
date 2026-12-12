@@ -1,0 +1,95 @@
+# Validation Output
+
+`weevr validate` reports every problem as an **issue** with a stable code. Problems weevr-core
+finds while loading a file keep weevr-core's code (for example `C103` or `P101`), listed in
+weevr's [diagnostics reference](https://ardent-data.github.io/weevr/latest/reference/diagnostics/).
+Checks only the CLI makes have codes of their own, starting with `CLI`. A code never changes
+meaning; the message text may.
+
+## Text output
+
+Issues are grouped by file, one line each: line and column (`-:-` when unknown), severity,
+code and name, and the message. A hint, when there is one, follows on its own line.
+
+```
+staging/orphan.thread
+  3:10  warning  P101 missing-required-parameter  Required parameter 'd' is missing (no runtime value and no default)
+        hint: Pass a value for 'd' at run time, or give it a default.
+   -:-  warning  CLI101 orphaned-file  Orphaned file: not referenced by any weave or loom
+
+staging/stg_customers.thread
+  31:3  error    C103 invalid-value  Input should be 'auto' or 'explicit'
+
+5 files checked, 1 errors, 2 warnings
+```
+
+## JSON output
+
+`weevr --json validate` prints a summary and the issues:
+
+```json
+{
+  "valid": false,
+  "errors": 1,
+  "warnings": 0,
+  "files_checked": 5,
+  "issues": [
+    {
+      "severity": "error",
+      "file": "staging/stg_customers.thread",
+      "message": "Input should be 'auto' or 'explicit'",
+      "location": "target.mapping_mode",
+      "code": "C103",
+      "name": "invalid-value",
+      "line": 31,
+      "column": 3,
+      "pointer": "/target/mapping_mode",
+      "hint": null,
+      "docs_url": "https://ardent-data.github.io/weevr/latest/reference/diagnostics/#c103"
+    }
+  ]
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `severity` | `error` or `warning`. `--strict` turns warnings into errors. |
+| `file` | The file the problem is in, relative to the project root. |
+| `message` | What is wrong. Wording may change between releases; match on `code`. |
+| `location` | The value's path in the file, dotted (`target.mapping_mode`), or `null`. |
+| `code` | The stable code. |
+| `name` | The code's kebab-case name. |
+| `line`, `column` | 1-based position in `file`, or `null` when unknown. |
+| `pointer` | The value's JSON pointer in `file` (`/target/mapping_mode`), or `null`. |
+| `hint` | What to change, or `null`. |
+| `docs_url` | Where the code is documented. |
+
+To list only one kind of problem, filter on the code:
+
+```bash
+weevr --json validate | jq '.issues[] | select(.code == "P101")'
+```
+
+## Warnings that are errors at run time
+
+Validation runs without a Fabric run context, so two of weevr-core's errors are reported as
+warnings: `P101` (a declared parameter has no value and no default) and `P110` (a variable
+nothing resolves yet). Use `--strict` to fail on them.
+
+## CLI codes
+
+### CLI101
+
+`orphaned-file` · warning. A thread or weave that no weave or loom references. It is still
+validated; nothing will run it.
+
+### CLI102
+
+`column-set-from-loom` · warning. A weave's thread uses a column set that only a loom running
+the weave defines. The weave is valid in that loom but fails on its own (weevr-core reports
+`R124` for it). The message names the looms.
+
+### CLI103
+
+`file-not-loadable` · error. weevr-core could not load the file and gave no diagnostic for it,
+for example an internal error while reading it. The message has the details.

@@ -1,0 +1,77 @@
+"""Codes for the issues the CLI raises itself.
+
+weevr-core codes every problem it finds (one letter and three digits, such as
+``C103``). The checks only the CLI makes get codes of their own, ``CLI`` and
+three digits, so every issue ``validate`` reports has one. Like weevr-core's,
+a code never changes meaning and is never reused.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from weevr_cli.validation.results import Severity, ValidationIssue
+
+DOCS_BASE_URL = "https://ardent-data.github.io/weevr-cli/cli/diagnostics/"
+
+
+@dataclass(frozen=True)
+class CliCode:
+    """One CLI issue code."""
+
+    code: str
+    name: str
+    severity: Severity
+    summary: str
+
+    @property
+    def docs_url(self) -> str:
+        """The code's entry in the CLI's diagnostics page."""
+        return f"{DOCS_BASE_URL}#{self.code.lower()}"
+
+
+CLI_CODES: dict[str, CliCode] = {
+    entry.code: entry
+    for entry in (
+        CliCode(
+            "CLI101",
+            "orphaned-file",
+            "warning",
+            "A thread or weave no weave or loom references.",
+        ),
+        CliCode(
+            "CLI102",
+            "column-set-from-loom",
+            "warning",
+            "A weave uses a column set only a loom that runs it defines.",
+        ),
+        CliCode(
+            "CLI103",
+            "file-not-loadable",
+            "error",
+            "weevr-core could not load the file and reported no diagnostic for it.",
+        ),
+    )
+}
+
+
+def cli_issue(code: str, message: str, file: str) -> ValidationIssue:
+    """Build an issue for one of the CLI's own codes.
+
+    Args:
+        code: A key of :data:`CLI_CODES`.
+        message: What is wrong.
+        file: The file the issue is about, as shown to the user.
+
+    Returns:
+        The issue, with the code's severity, name and docs URL.
+    """
+    entry = CLI_CODES[code]
+    return ValidationIssue(
+        severity=entry.severity,
+        message=message,
+        file=file,
+        code=entry.code,
+        name=entry.name,
+        docs_url=entry.docs_url,
+    )

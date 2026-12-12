@@ -9,26 +9,17 @@ problem before deploy instead of in a failed Fabric run.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 from weevr.config.parser import TYPED_EXTENSIONS
-from weevr.config.validation import validate_incremental_config
+from weevr.config.validation import incremental_config_diagnostics
+from weevr.diagnostics import diagnostic as make_diagnostic
 from weevr.model import Thread
 
-from weevr_cli.validation.engine import LOAD_FAILURES, display_path
+from weevr_cli.validation.engine import LOAD_FAILURES, display_path, issue_from_diagnostic
 from weevr_cli.validation.orphans import normalize_ref
 from weevr_cli.validation.resolved import load_resolved
 from weevr_cli.validation.results import ValidationIssue
-
-_PREFIXES: dict[str, Literal["error", "warning"]] = {"ERROR:": "error", "WARN:": "warning"}
-
-
-def _parse_diagnostic(text: str) -> tuple[Literal["error", "warning"], str]:
-    """Split weevr-core's ``ERROR:``/``WARN:`` prefix off a diagnostic message."""
-    for prefix, severity in _PREFIXES.items():
-        if text.startswith(prefix):
-            return severity, text[len(prefix) :].strip()
-    return "warning", text
 
 
 def _incremental_input(thread: Thread) -> dict[str, Any]:
@@ -83,10 +74,10 @@ def check_resolved(path: Path, *, project_root: Path | None = None) -> list[Vali
                 return display_path(candidate, project_root)
         return fallback
 
-    issues: list[ValidationIssue] = []
-    for text in loaded.warnings:
-        severity, message = _parse_diagnostic(text)
-        issues.append(ValidationIssue(severity, message, loaded_file))
+    issues: list[ValidationIssue] = [
+        issue_from_diagnostic(d, fallback=loaded_file, project_root=project_root)
+        for d in loaded.diagnostics
+    ]
 
     weave_files: dict[str, str] = {
         name: file_for(weave.qualified_key, loaded_file)
@@ -99,12 +90,28 @@ def check_resolved(path: Path, *, project_root: Path | None = None) -> list[Vali
             if thread.load is None or thread.load.mode == "full":
                 continue
             thread_file = file_for(thread.qualified_key, weave_file)
-            for text in validate_incremental_config(_incremental_input(thread)):
-                severity, message = _parse_diagnostic(text)
-                issues.append(ValidationIssue(severity, message, thread_file))
+            for diagnostic in incremental_config_diagnostics(_incremental_input(thread)):
+                issues.append(
+                    issue_from_diagnostic(
+                        diagnostic, fallback=thread_file, project_root=project_root
+                    )
+                )
 
     for plan_issue in loaded.validate_plans():
         weave_file = weave_files.get(plan_issue.weave_name, loaded_file)
-        issues.append(ValidationIssue("error", plan_issue.message, weave_file))
+        # weevr-core attaches a diagnostic to every plan issue it builds; the
+        # generic "plan failed" code covers one that arrives without.
+        plan_diagnostic = plan_issue.diagnostic or make_diagnostic("D100", plan_issue.message)
+        issue = issue_from_diagnostic(
+            plan_diagnostic, fallback=weave_file, project_root=project_root
+        )
+        # A plan failure belongs to the weave, whatever file the planner names.
+        # A position in another file would point at the wrong place in this one.
+        if issue.file != weave_file:
+            issue.file = weave_file
+            issue.line = issue.column = None
+            issue.pointer = issue.location = None
+        issue.message = plan_issue.message
+        issues.append(issue)
 
     return issues

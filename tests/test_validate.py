@@ -3,37 +3,38 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
 
-from tests.helpers import write_weevr_yaml
+from tests.helpers import write_doc, write_weevr_yaml
 from weevr_cli.cli import app
+from weevr_cli.commands import validate as validate_cmd
+from weevr_cli.validation.results import ValidationIssue
 
 runner = CliRunner()
 
 # Minimal valid file content
 _THREAD = (
-    'config_version: "1.0"\n'
+    'config_version: "2.0"\n'
     "sources:\n  raw:\n    type: csv\n    path: Files/raw.csv\n"
     "target:\n  path: Tables/raw\n"
 )
-_WEAVE = 'config_version: "1.0"\nthreads:\n  - ref: staging/stg_customers.thread\n'
-_LOOM = 'config_version: "1.0"\nweaves:\n  - ref: staging.weave\n'
+_WEAVE = 'config_version: "2.0"\nthreads:\n  - ref: staging/stg_customers.thread\n'
+_LOOM = 'config_version: "2.0"\nweaves:\n  - ref: staging.weave\n'
 
 
 def _make_project(tmp_path: Path, files: dict[str, str] | None = None) -> Path:
-    """Create a .weevr project with optional files."""
+    """Create a project with optional files, declaring each document's kind from its extension."""
     project = tmp_path / "test.weevr"
     write_weevr_yaml(project)
     weevr_dir = project / ".weevr"
     weevr_dir.mkdir()
     if files:
         for rel, content in files.items():
-            f = project / rel
-            f.parent.mkdir(parents=True, exist_ok=True)
-            f.write_text(content)
+            write_doc(project / rel, content)
     return project
 
 
@@ -69,7 +70,7 @@ def test_validate_schema_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
 
 def test_validate_broken_ref(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Broken ref is reported as error."""
-    weave = 'config_version: "1.0"\nthreads:\n  - ref: staging/missing.thread\n'
+    weave = 'config_version: "2.0"\nthreads:\n  - ref: staging/missing.thread\n'
     project = _make_project(tmp_path, {"staging.weave": weave})
     monkeypatch.chdir(project)
     result = runner.invoke(app, ["validate"])
@@ -91,6 +92,11 @@ def test_validate_orphan_warning(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     result = runner.invoke(app, ["validate"])
     assert result.exit_code == 0
     assert "warning" in result.output.lower()
+    data = _json_validate([])
+    assert [(i["severity"], i["code"], i["file"]) for i in data["issues"]] == [
+        ("warning", "CLI101", "staging/unused.thread")
+    ]
+    assert data["issues"][0]["docs_url"].endswith("/cli/diagnostics/#cli101")
 
 
 def test_validate_strict(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -190,7 +196,7 @@ def test_validate_json_output(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
 
 def test_validate_path_traversal_rejected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Weave with ref: ../outside.thread produces error."""
-    weave = 'config_version: "1.0"\nthreads:\n  - ref: ../outside.thread\n'
+    weave = 'config_version: "2.0"\nthreads:\n  - ref: ../outside.thread\n'
     project = _make_project(tmp_path, {"staging.weave": weave})
     monkeypatch.chdir(project)
     result = runner.invoke(app, ["validate"])
@@ -207,7 +213,7 @@ def test_validate_nonexistent_path(tmp_path: Path, monkeypatch: pytest.MonkeyPat
 
 def test_validate_single_file_broken_ref(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Single-file validation detects broken immediate ref."""
-    weave = 'config_version: "1.0"\nthreads:\n  - ref: staging/missing.thread\n'
+    weave = 'config_version: "2.0"\nthreads:\n  - ref: staging/missing.thread\n'
     project = _make_project(tmp_path, {"staging.weave": weave})
     monkeypatch.chdir(project)
     result = runner.invoke(app, ["validate", "staging.weave"])
@@ -216,7 +222,7 @@ def test_validate_single_file_broken_ref(tmp_path: Path, monkeypatch: pytest.Mon
 
 def test_validate_directory_broken_ref(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Directory validation detects broken ref."""
-    weave = 'config_version: "1.0"\nthreads:\n  - ref: staging/missing.thread\n'
+    weave = 'config_version: "2.0"\nthreads:\n  - ref: staging/missing.thread\n'
     project = _make_project(
         tmp_path,
         {
@@ -232,7 +238,7 @@ def test_validate_absolute_path_ref_rejected(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Weave with absolute path ref produces error."""
-    weave = 'config_version: "1.0"\nthreads:\n  - ref: /etc/passwd\n'
+    weave = 'config_version: "2.0"\nthreads:\n  - ref: /etc/passwd\n'
     project = _make_project(tmp_path, {"staging.weave": weave})
     monkeypatch.chdir(project)
     result = runner.invoke(app, ["validate"])
@@ -409,25 +415,28 @@ def _json_validate(args: list[str]) -> dict:
 def test_validate_schema_error_has_location(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A structural error comes back as a Pydantic issue with its location."""
+    """A structural error comes back with its code, location and line."""
     project = _make_project(
-        tmp_path, {"bad.thread": 'config_version: "1.0"\nsources:\n  raw: {type: csv}\n'}
+        tmp_path, {"bad.thread": 'config_version: "2.0"\nsources:\n  raw: {type: csv}\n'}
     )
     monkeypatch.chdir(project)
     data = _json_validate(["bad.thread"])
     assert data["exit_code"] == 1
-    assert data["issues"] == [
-        {
-            "severity": "error",
-            "file": "bad.thread",
-            "message": "Field required",
-            "location": "target",
-        }
-    ]
+    [issue] = data["issues"]
+    assert {k: issue[k] for k in ("severity", "file", "code", "name", "location", "pointer")} == {
+        "severity": "error",
+        "file": "bad.thread",
+        "code": "C101",
+        "name": "missing-field",
+        "location": "target",
+        "pointer": "/target",
+    }
+    assert isinstance(issue["line"], int)
+    assert issue["docs_url"].endswith("#c101")
 
 
 _PARAM_THREAD = (
-    'config_version: "1.0"\n'
+    'config_version: "2.0"\n'
     "params: {run_date: {type: string}}\n"
     "sources:\n"
     '  raw: {type: csv, path: "Files/${param.run_date}.csv"}\n'
@@ -441,7 +450,7 @@ def test_validate_missing_param_is_warning(tmp_path: Path, monkeypatch: pytest.M
     data = _json_validate(["p.thread"])
     assert data["exit_code"] == 0
     assert data["warnings"] == 1
-    assert data["issues"][0]["location"] == "run_date"
+    assert (data["issues"][0]["code"], data["issues"][0]["location"]) == ("P101", "params.run_date")
 
 
 def test_validate_missing_param_strict_is_error(
@@ -457,7 +466,7 @@ def test_validate_missing_param_strict_is_error(
 def test_validate_broken_ref_reported_on_weave(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    weave = 'config_version: "1.0"\nthreads:\n  - ref: staging/missing.thread\n'
+    weave = 'config_version: "2.0"\nthreads:\n  - ref: staging/missing.thread\n'
     project = _make_project(tmp_path, {"staging.weave": weave})
     monkeypatch.chdir(project)
     data = _json_validate([])
@@ -474,7 +483,7 @@ def test_validate_broken_child_reported_once_on_thread(
     project = _make_project(
         tmp_path,
         {
-            "staging/stg_customers.thread": 'config_version: "1.0"\nsources: {}\n',
+            "staging/stg_customers.thread": 'config_version: "2.0"\nsources: {}\n',
             "staging.weave": _WEAVE,
             "daily.loom": _LOOM,
         },
@@ -492,7 +501,7 @@ def test_validate_targeted_weave_reports_child_errors(
     project = _make_project(
         tmp_path,
         {
-            "staging/stg_customers.thread": 'config_version: "1.0"\nsources: {}\n',
+            "staging/stg_customers.thread": 'config_version: "2.0"\nsources: {}\n',
             "staging.weave": _WEAVE,
         },
     )
@@ -508,7 +517,10 @@ def test_validate_json_contract(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     monkeypatch.chdir(project)
     data = _json_validate(["p.thread"])
     assert set(data) == {"exit_code", "valid", "errors", "warnings", "files_checked", "issues"}
-    assert set(data["issues"][0]) == {"severity", "file", "message", "location"}
+    assert set(data["issues"][0]) == {
+        "severity", "file", "message", "location", "code", "name",
+        "line", "column", "pointer", "hint", "docs_url",
+    }  # fmt: skip
 
 
 def test_validate_reports_orphans_when_other_files_fail(
@@ -519,10 +531,10 @@ def test_validate_reports_orphans_when_other_files_fail(
         {
             "staging/stg_customers.thread": _THREAD,
             "staging/unused.thread": _THREAD,
-            "staging/broken.thread": 'config_version: "1.0"\nsources: {}\n',
-            "staging.weave": 'config_version: "1.0"\nthreads:\n'
+            "staging/broken.thread": 'config_version: "2.0"\nsources: {}\n',
+            "staging.weave": 'config_version: "2.0"\nthreads:\n'
             "  - ref: staging/stg_customers.thread\n  - ref: staging/broken.thread\n",
-            "daily.loom": 'config_version: "1.0"\nweaves:\n  - staging\n',
+            "daily.loom": 'config_version: "2.0"\nweaves:\n  - staging\n',
         },
     )
     monkeypatch.chdir(project)
@@ -534,7 +546,7 @@ def test_validate_reports_orphans_when_other_files_fail(
 
 def _delta_thread(source: str, target: str, extra: str = "") -> str:
     return (
-        'config_version: "1.0"\n'
+        'config_version: "2.0"\n'
         f"sources: {{main: {{type: delta, alias: {source}}}}}\n"
         f"target: {{alias: {target}}}\n{extra}"
     )
@@ -543,7 +555,7 @@ def _delta_thread(source: str, target: str, extra: str = "") -> str:
 _SAME_TARGET = {
     "staging/a.thread": _delta_thread("silver.one", "silver.same"),
     "staging/b.thread": _delta_thread("silver.two", "silver.same"),
-    "staging.weave": 'config_version: "1.0"\nthreads:\n'
+    "staging.weave": 'config_version: "2.0"\nthreads:\n'
     "  - ref: staging/a.thread\n  - ref: staging/b.thread\n",
     "daily.loom": _LOOM,
 }
@@ -573,7 +585,7 @@ def test_validate_skips_plan_checks_when_load_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     files = dict(_SAME_TARGET)
-    files["staging/b.thread"] = 'config_version: "1.0"\nsources: {}\n'
+    files["staging/b.thread"] = 'config_version: "2.0"\nsources: {}\n'
     project = _make_project(tmp_path, files)
     monkeypatch.chdir(project)
     data = _json_validate([])
@@ -608,16 +620,16 @@ def test_validate_continues_past_unloadable_files(
             "staging/stg_customers.thread": _THREAD,
             "staging.weave": _WEAVE,
             "daily.loom": _LOOM,
-            "num.loom": 'config_version: "1.0"\nweaves:\n  - ref: 7\n',
+            "num.loom": 'config_version: "2.0"\nweaves:\n  - ref: 7\n',
         },
     )
     (project / "bin.thread").write_bytes(b"\xff\xfe\x00bad")
     monkeypatch.chdir(project)
     data = _json_validate([])
     assert data["exit_code"] == 1
-    assert data["files_checked"] == 5
-    errors = sorted(i["file"] for i in data["issues"] if i["severity"] == "error")
-    assert errors == ["bin.thread", "num.loom"]
+    assert data["files_checked"] == 6  # weevr.yaml is a document too
+    errors = sorted((i["file"], i["code"]) for i in data["issues"] if i["severity"] == "error")
+    assert errors == [("bin.thread", "C003"), ("num.loom", "C304")]
 
 
 def test_validate_silences_weevr_logging(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -706,7 +718,7 @@ def test_validate_rejects_stricter_load_rules(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, body: str, expected: str
 ) -> None:
     """Configs weevr-core 1.20.4 stopped loading fail `weevr validate`."""
-    project = _make_project(tmp_path, {"t.thread": 'config_version: "1.0"\n' + body})
+    project = _make_project(tmp_path, {"t.thread": 'config_version: "2.0"\n' + body})
     monkeypatch.chdir(project)
     result = runner.invoke(app, ["--json", "validate", "t.thread"])
     assert result.exit_code == 1, result.output
@@ -716,11 +728,11 @@ def test_validate_rejects_stricter_load_rules(
 
 
 _LOOKUP_THREAD = (
-    'config_version: "1.0"\n'
+    'config_version: "2.0"\n'
     "sources: {main: {type: delta, alias: silver.raw}, dim: {lookup: shared}}\n"
     "target: {alias: silver.t}\n"
 )
-_LOOM_ON_WEAVE = 'config_version: "1.0"\nweaves:\n  - ref: w.weave\n'
+_LOOM_ON_WEAVE = 'config_version: "2.0"\nweaves:\n  - ref: w.weave\n'
 
 
 def test_validate_undefined_source_lookup_in_weave_is_error_on_thread(
@@ -731,7 +743,7 @@ def test_validate_undefined_source_lookup_in_weave_is_error_on_thread(
         tmp_path,
         {
             "t.thread": _LOOKUP_THREAD,
-            "w.weave": 'config_version: "1.0"\nthreads:\n  - ref: t.thread\n',
+            "w.weave": 'config_version: "2.0"\nthreads:\n  - ref: t.thread\n',
         },
     )
     monkeypatch.chdir(project)
@@ -763,7 +775,7 @@ def test_validate_weave_scoped_lookup_passes_strict(
         {
             "t.thread": _LOOKUP_THREAD,
             "w.weave": (
-                'config_version: "1.0"\n'
+                'config_version: "2.0"\n'
                 "lookups:\n"
                 "  shared:\n"
                 "    source: {type: delta, alias: silver.dim}\n"
@@ -782,12 +794,12 @@ def test_validate_value_error_has_no_pydantic_prefix(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     thread = (
-        'config_version: "1.0"\n'
+        'config_version: "2.0"\n'
         "sources: {fact: {type: csv, path: data/fact.csv}}\n"
         "target: {path: Tables/fact}\n"
     )
     weave = (
-        'config_version: "1.0"\n'
+        'config_version: "2.0"\n'
         "threads: [{ref: a/fact.thread}]\n"
         "pre_steps:\n"
         "  - {type: quality_gate, name: no_shrink, check: row_count_delta, target: fact,\n"
@@ -804,7 +816,7 @@ def test_validate_value_error_has_no_pydantic_prefix(
 
 # A thread using a column set it doesn't define itself.
 _SET_THREAD = (
-    'config_version: "1.0"\n'
+    'config_version: "2.0"\n'
     "sources: {fact: {type: csv, path: data/fact.csv}}\n"
     "steps:\n"
     "  - rename: {column_set: std}\n"
@@ -825,8 +837,8 @@ def test_validate_weave_scoped_column_set_passes_strict(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, args: list[str]
 ) -> None:
     """A thread relying on its weave's column set stays clean, as with lookups."""
-    weave = 'config_version: "1.0"\n' + _STD_SET + "threads: [{ref: b/fact.thread}]\n"
-    loom = 'config_version: "1.0"\nweaves: [{ref: b/sales.weave}]\n'
+    weave = 'config_version: "2.0"\n' + _STD_SET + "threads: [{ref: b/fact.thread}]\n"
+    loom = 'config_version: "2.0"\nweaves: [{ref: b/sales.weave}]\n'
     project = _make_project(
         tmp_path, {"b/fact.thread": _SET_THREAD, "b/sales.weave": weave, "b/main.loom": loom}
     )
@@ -836,8 +848,8 @@ def test_validate_weave_scoped_column_set_passes_strict(
     assert json.loads(result.output)["issues"] == []
 
 
-_LOOM_WITH_SET = 'config_version: "1.0"\n' + _STD_SET + "weaves: [{ref: b/sales.weave}]\n"
-_PLAIN_WEAVE = 'config_version: "1.0"\nthreads: [{ref: b/fact.thread}]\n'
+_LOOM_WITH_SET = 'config_version: "2.0"\n' + _STD_SET + "weaves: [{ref: b/sales.weave}]\n"
+_PLAIN_WEAVE = 'config_version: "2.0"\nthreads: [{ref: b/fact.thread}]\n'
 
 
 @pytest.mark.parametrize(
@@ -858,12 +870,14 @@ def test_validate_loom_supplied_column_set_warns_on_weave(
     data = _json_validate(args)
     assert data["exit_code"] == 0, data
     [issue] = data["issues"]
-    assert (issue["severity"], issue["file"], issue["location"]) == (
+    assert (issue["severity"], issue["code"], issue["file"], issue["location"]) == (
         "warning",
+        "CLI102",
         "b/sales.weave",
         None,
     )
     assert "'std'" in issue["message"]
+    assert "R124" in issue["message"]
     assert "b/main.loom" in issue["message"]
 
 
@@ -887,7 +901,7 @@ def test_validate_loom_supplied_column_set_fails_strict(
 @pytest.mark.parametrize(
     "loom",
     [
-        pytest.param('config_version: "1.0"\nweaves: [{ref: b/sales.weave}]\n', id="no-set"),
+        pytest.param('config_version: "2.0"\nweaves: [{ref: b/sales.weave}]\n', id="no-set"),
         pytest.param(_LOOM_WITH_SET.replace("std:", "other:"), id="other-set"),
         pytest.param(_LOOM_WITH_SET.replace("b/sales.weave", "b/x.weave"), id="other-weave"),
     ],
@@ -927,7 +941,7 @@ def test_validate_ignored_loom_does_not_supply_column_set(
 def test_validate_undefined_column_set_in_loom_is_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    loom = 'config_version: "1.0"\nweaves: [{ref: b/sales.weave}]\n'
+    loom = 'config_version: "2.0"\nweaves: [{ref: b/sales.weave}]\n'
     project = _make_project(
         tmp_path, {"b/fact.thread": _SET_THREAD, "b/sales.weave": _PLAIN_WEAVE, "b/main.loom": loom}
     )
@@ -959,17 +973,18 @@ def test_validate_undefined_column_set_outside_project_is_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Without a project root no loom is consulted, so the error stays."""
-    (tmp_path / "fact.thread").write_text(_SET_THREAD)
-    (tmp_path / "sales.weave").write_text('config_version: "1.0"\nthreads: [{ref: fact.thread}]\n')
+    (tmp_path / "fact.thread").write_text("kind: thread\n" + _SET_THREAD)
+    (tmp_path / "sales.weave").write_text(
+        'kind: weave\nconfig_version: "2.0"\nthreads: [{ref: fact.thread}]\n'
+    )
     (tmp_path / "main.loom").write_text(
-        'config_version: "1.0"\n' + _STD_SET + "weaves: [{ref: sales.weave}]\n"
+        'kind: loom\nconfig_version: "2.0"\n' + _STD_SET + "weaves: [{ref: sales.weave}]\n"
     )
     monkeypatch.chdir(tmp_path)
     data = _json_validate(["sales.weave"])
     assert data["exit_code"] == 1
     [issue] = data["issues"]
-    assert issue["severity"] == "error"
-    assert "undefined column set 'std'" in issue["message"]
+    assert (issue["severity"], issue["code"]) == ("error", "R124")
 
 
 # weevr 2.0 documents: each declares its kind in the envelope.
@@ -1164,3 +1179,105 @@ def test_validate_fresh_example_project_has_no_warnings(
     assert result.exit_code == 0
     assert (data["errors"], data["warnings"]) == (0, 0)
     assert data["issues"] == []
+
+
+def test_validate_every_issue_has_a_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _make_project(
+        tmp_path,
+        {
+            "b/fact.thread": _SET_THREAD,
+            "b/sales.weave": _PLAIN_WEAVE,
+            "b/main.loom": _LOOM_WITH_SET,
+            "b/unused.thread": _SET_THREAD,
+            "bad.thread": 'config_version: "2.0"\nsources: {}\n',
+        },
+    )
+    (project / "bin.thread").write_bytes(b"\xff\xfe\x00bad")
+    monkeypatch.chdir(project)
+    data = _json_validate([])
+    codes = {i["code"] for i in data["issues"]}
+    assert all(i["code"] for i in data["issues"])
+    assert {"CLI101", "CLI102", "C101", "C003"} <= codes
+
+
+def test_validate_reports_every_broken_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two files broken in different ways: neither problem hides the other."""
+    project = _make_project(
+        tmp_path,
+        {
+            "a.thread": 'config_version: "2.0"\nsources: {}\n',
+            "b.thread": _THREAD.replace("target:", "target: {mapping_mode: wrong}\nunused:"),
+        },
+    )
+    monkeypatch.chdir(project)
+    data = _json_validate([])
+    found = {(i["file"], i["code"]) for i in data["issues"] if i["severity"] == "error"}
+    assert {("a.thread", "C101"), ("b.thread", "C103")} <= found
+
+
+def test_validate_text_output_lines(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _make_project(
+        tmp_path,
+        {
+            "bad.thread": 'config_version: "2.0"\nsources:\n  raw: {type: csv}\n',
+            "p.thread": _PARAM_THREAD,
+        },
+    )
+    monkeypatch.chdir(project)
+    result = runner.invoke(app, ["validate"])
+    assert result.exit_code == 1
+    lines = result.output.splitlines()
+    assert "bad.thread" in lines
+    assert any(re.fullmatch(r"\s+\d+:\d+\s+error\s+C101 missing-field\s+.+", ln) for ln in lines)
+    assert any(
+        re.fullmatch(r"\s+\d+:\d+\s+warning\s+P101 missing-required-parameter\s+.+", ln)
+        for ln in lines
+    )
+    assert any(re.fullmatch(r"\s+hint: .+", ln) for ln in lines)
+    assert "Severity" not in result.output  # no table header
+
+
+def test_validate_text_output_unknown_position(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(
+        tmp_path,
+        {
+            "staging/stg_customers.thread": _THREAD,
+            "staging/unused.thread": _THREAD,
+            "staging.weave": _WEAVE,
+            "daily.loom": _LOOM,
+        },
+    )
+    monkeypatch.chdir(project)
+    result = runner.invoke(app, ["validate"])
+    assert any(
+        re.fullmatch(r"\s+-:-\s+warning\s+CLI101 orphaned-file\s+.+", ln)
+        for ln in result.output.splitlines()
+    )
+
+
+def test_validate_text_output_prints_brackets_literally(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(tmp_path, {"[bold]x.thread": 'config_version: "2.0"\nsources: {}\n'})
+    monkeypatch.chdir(project)
+    result = runner.invoke(app, ["validate"])
+    assert "[bold]x.thread" in result.output
+
+
+def test_validate_text_output_prints_message_and_hint_literally(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(tmp_path, {"a.thread": _THREAD})
+    monkeypatch.chdir(project)
+    marked = ValidationIssue(
+        "error", "bad [red]value[/red]", "a.thread", code="C103", name="invalid-value",
+        hint="use [bold]auto[/bold]",
+    )  # fmt: skip
+    monkeypatch.setattr(validate_cmd, "validate_file", lambda *a, **k: [marked])
+    result = runner.invoke(app, ["validate", "a.thread"])
+    assert "bad [red]value[/red]" in result.output
+    assert "hint: use [bold]auto[/bold]" in result.output
