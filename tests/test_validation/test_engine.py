@@ -12,7 +12,7 @@ import pytest
 from weevr.diagnostics import Category, Diagnostic, Severity
 from weevr.errors import ConfigSchemaError
 
-from tests.helpers import write_weevr_yaml
+from tests.helpers import write_doc, write_weevr_yaml
 from weevr_cli.validation import engine
 from weevr_cli.validation.engine import dedupe_issues, undefined_column_set, validate_file
 from weevr_cli.validation.results import ValidationIssue
@@ -29,13 +29,7 @@ def _write(root: Path, rel: str, text: str) -> Path:
     """Write a document under a project root, declaring its kind from the extension."""
     if not (root / "weevr.yaml").exists():
         write_weevr_yaml(root)
-    path = root / rel
-    path.parent.mkdir(parents=True, exist_ok=True)
-    kind = path.suffix.lstrip(".")
-    if kind in {"thread", "weave", "loom", "warp"} and not text.startswith("kind:"):
-        text = f"kind: {kind}\n{text}"
-    path.write_text(text)
-    return path
+    return write_doc(root / rel, text)
 
 
 def test_valid_thread_has_no_issues(tmp_path: Path) -> None:

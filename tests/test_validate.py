@@ -9,8 +9,10 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from tests.helpers import write_weevr_yaml
+from tests.helpers import write_doc, write_weevr_yaml
 from weevr_cli.cli import app
+from weevr_cli.commands import validate as validate_cmd
+from weevr_cli.validation.results import ValidationIssue
 
 runner = CliRunner()
 
@@ -32,12 +34,7 @@ def _make_project(tmp_path: Path, files: dict[str, str] | None = None) -> Path:
     weevr_dir.mkdir()
     if files:
         for rel, content in files.items():
-            f = project / rel
-            f.parent.mkdir(parents=True, exist_ok=True)
-            kind = f.suffix.lstrip(".")
-            if kind in {"thread", "weave", "loom", "warp"} and not content.startswith("kind:"):
-                content = f"kind: {kind}\n{content}"
-            f.write_text(content)
+            write_doc(project / rel, content)
     return project
 
 
@@ -1269,3 +1266,18 @@ def test_validate_text_output_prints_brackets_literally(
     monkeypatch.chdir(project)
     result = runner.invoke(app, ["validate"])
     assert "[bold]x.thread" in result.output
+
+
+def test_validate_text_output_prints_message_and_hint_literally(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(tmp_path, {"a.thread": _THREAD})
+    monkeypatch.chdir(project)
+    marked = ValidationIssue(
+        "error", "bad [red]value[/red]", "a.thread", code="C103", name="invalid-value",
+        hint="use [bold]auto[/bold]",
+    )  # fmt: skip
+    monkeypatch.setattr(validate_cmd, "validate_file", lambda *a, **k: [marked])
+    result = runner.invoke(app, ["validate", "a.thread"])
+    assert "bad [red]value[/red]" in result.output
+    assert "hint: use [bold]auto[/bold]" in result.output

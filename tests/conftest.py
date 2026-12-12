@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import pytest
 
-# Tests that fail on weevr-core 2.x until weevr-cli is adapted to its API (#70):
-# v1 documents are rejected, results gained a document envelope, and errors
-# carry diagnostic codes. They are strict xfails, so a test that starts
-# passing fails the run: remove it from this list in the change that fixes it.
+# Tests expected to fail until weevr-cli catches up with a weevr-core change
+# (#70). They are strict xfails, so a test that starts passing fails the run:
+# remove it from this list in the change that fixes it. Empty since F-002; kept
+# for the next weevr-core bump, when tests can land ahead of the code they need.
 WEEVR_CORE_2_PENDING: frozenset[str] = frozenset()
 
 
