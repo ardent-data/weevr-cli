@@ -8,19 +8,7 @@ import pytest
 # v1 documents are rejected, results gained a document envelope, and errors
 # carry diagnostic codes. They are strict xfails, so a test that starts
 # passing fails the run: remove it from this list in the change that fixes it.
-WEEVR_CORE_2_PENDING: frozenset[str] = frozenset(
-    {
-        "tests/test_cli.py::test_validate_end_to_end",
-        "tests/test_deploy_cmd.py::TestDeployValidationGate::test_validation_warning_does_not_block_deploy",
-        "tests/test_listing/test_dag.py::test_build_weave_plans_groups_and_dependencies",
-        "tests/test_listing/test_dag.py::test_dot_slash_loom_ref_does_not_duplicate_weave",
-        "tests/test_listing/test_dag.py::test_list_dag_command",
-        "tests/test_listing/test_dag.py::test_loom_inline_weave_is_listed_under_loom",
-        "tests/test_listing/test_dag.py::test_render_dag_json",
-        "tests/test_listing/test_dag.py::test_render_dag_rich",
-        "tests/test_listing/test_dag.py::test_unloadable_loom_raises_dag_error",
-    }
-)
+WEEVR_CORE_2_PENDING: frozenset[str] = frozenset()
 
 
 def _is_full_run(config: pytest.Config) -> bool:

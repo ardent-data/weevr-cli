@@ -372,7 +372,7 @@ class TestDeployAuthError:
 
 
 _SET_THREAD = (
-    'config_version: "1.0"\n'
+    'kind: thread\nconfig_version: "2.0"\n'
     "sources: {fact: {type: csv, path: data/fact.csv}}\n"
     "steps:\n"
     "  - rename: {column_set: std}\n"
@@ -390,10 +390,10 @@ def _use_warning_only_project() -> None:
         path.unlink()
     Path("threads/fact.thread").write_text(_SET_THREAD)
     Path("weaves/sales.weave").write_text(
-        'config_version: "1.0"\nthreads: [{ref: threads/fact.thread}]\n'
+        'kind: weave\nconfig_version: "2.0"\nthreads: [{ref: threads/fact.thread}]\n'
     )
     Path("main.loom").write_text(
-        'config_version: "1.0"\n'
+        'kind: loom\nconfig_version: "2.0"\n'
         "column_sets:\n"
         "  std: {source: {type: yaml, path: mappings/std.yaml}}\n"
         "weaves: [{ref: weaves/sales.weave}]\n"
