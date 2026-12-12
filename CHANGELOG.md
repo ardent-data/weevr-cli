@@ -1,5 +1,22 @@
 # Changelog
 
+## [3.0.0-alpha.2](https://github.com/ardent-data/weevr-cli/compare/weevr-cli-v3.0.0-alpha.1...weevr-cli-v3.0.0-alpha.2) (2026-12-12)
+
+
+### ⚠ BREAKING CHANGES
+
+* **cli:** root projects at weevr.yaml and write v2 documents ([#85](https://github.com/ardent-data/weevr-cli/issues/85))
+
+### Features
+
+* **cli:** root projects at weevr.yaml and write v2 documents ([#85](https://github.com/ardent-data/weevr-cli/issues/85)) ([c06a6f6](https://github.com/ardent-data/weevr-cli/commit/c06a6f61e4c3bb43a2d8472029d1dff4c996d5fc))
+
+
+### Bug Fixes
+
+* **deploy:** say how to load a project whose folder lacks .weevr ([#89](https://github.com/ardent-data/weevr-cli/issues/89)) ([959a98e](https://github.com/ardent-data/weevr-cli/commit/959a98e00081482635144398486417c3b4077b31))
+* **validate:** pass Fabric placeholders as the Fabric context ([#88](https://github.com/ardent-data/weevr-cli/issues/88)) ([e26e9c3](https://github.com/ardent-data/weevr-cli/commit/e26e9c3a9e4fd80da01396a967cf9e4564d48315))
+
 ## [3.0.0-alpha.1](https://github.com/ardent-data/weevr-cli/compare/weevr-cli-v2.0.4...weevr-cli-v3.0.0-alpha.1) (2026-12-10)
 
 
