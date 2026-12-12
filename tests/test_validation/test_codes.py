@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 from weevr.diagnostics import REGISTRY
 
@@ -29,3 +30,10 @@ def test_cli_issue_fills_code_fields() -> None:
     )
     assert issue.docs_url == CLI_CODES["CLI101"].docs_url
     assert cli_issue("CLI103", "m", "f").severity == "error"
+
+
+def test_every_cli_code_is_documented() -> None:
+    page = (Path(__file__).parents[2] / "docs" / "cli" / "diagnostics.md").read_text()
+    for code, entry in CLI_CODES.items():
+        assert f"\n### {code}\n" in page
+        assert f"`{entry.name}` · {entry.severity}" in page
