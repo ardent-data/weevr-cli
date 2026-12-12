@@ -9,8 +9,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
-from pydantic_core import PydanticCustomError
+from weevr.diagnostics import Category, Diagnostic, Severity
 from weevr.errors import ConfigSchemaError
 
 from tests.helpers import write_weevr_yaml
@@ -19,7 +18,7 @@ from weevr_cli.validation.engine import dedupe_issues, undefined_column_set, val
 from weevr_cli.validation.results import ValidationIssue
 
 GOOD_THREAD = (
-    'config_version: "1.0"\n'
+    'config_version: "2.0"\n'
     "sources:\n"
     "  main: {type: delta, alias: silver.raw}\n"
     "target: {alias: silver.good}\n"
@@ -27,8 +26,14 @@ GOOD_THREAD = (
 
 
 def _write(root: Path, rel: str, text: str) -> Path:
+    """Write a document under a project root, declaring its kind from the extension."""
+    if not (root / "weevr.yaml").exists():
+        write_weevr_yaml(root)
     path = root / rel
     path.parent.mkdir(parents=True, exist_ok=True)
+    kind = path.suffix.lstrip(".")
+    if kind in {"thread", "weave", "loom", "warp"} and not text.startswith("kind:"):
+        text = f"kind: {kind}\n{text}"
     path.write_text(text)
     return path
 
@@ -77,31 +82,30 @@ def test_missing_required_field_is_error_with_location(tmp_path: Path) -> None:
     path = _write(
         tmp_path,
         "no_target.thread",
-        'config_version: "1.0"\nsources:\n  main: {type: delta, alias: a}\n',
+        'config_version: "2.0"\nsources:\n  main: {type: delta, alias: a}\n',
     )
     issues = validate_file(path, project_root=tmp_path)
-    assert len(issues) == 1
-    assert issues[0].severity == "error"
-    assert issues[0].location == "target"
-    assert issues[0].file == "no_target.thread"
-    assert issues[0].message == "Field required"
+    assert [(i.severity, i.code, i.file, i.location) for i in issues] == [
+        ("error", "C101", "no_target.thread", "target")
+    ]
+    assert (issues[0].line, issues[0].name) == (1, "missing-field")
 
 
 def test_pydantic_errors_expand_to_one_issue_each(tmp_path: Path) -> None:
     path = _write(
         tmp_path,
         "types.thread",
-        'config_version: "1.0"\n'
+        'config_version: "2.0"\n'
         "sources:\n"
         "  main: {type: 123, alias: [1]}\n"
         "target: {alias: 5, mapping_mode: wrong}\n",
     )
     issues = validate_file(path, project_root=tmp_path)
-    assert {i.location for i in issues} == {
-        "sources.main.type",
-        "sources.main.alias",
-        "target.alias",
-        "target.mapping_mode",
+    assert {(i.code, i.location) for i in issues} == {
+        ("C102", "sources.main.type"),
+        ("C102", "sources.main.alias"),
+        ("C102", "target.alias"),
+        ("C103", "target.mapping_mode"),
     }
     assert all(i.severity == "error" for i in issues)
 
@@ -110,175 +114,179 @@ def test_missing_declared_param_is_warning(tmp_path: Path) -> None:
     path = _write(
         tmp_path,
         "param.thread",
-        'config_version: "1.0"\n'
+        'config_version: "2.0"\n'
         "params: {run_date: {type: string}}\n"
         "sources:\n"
         '  main: {type: delta, alias: "silver.${param.run_date}"}\n'
         "target: {alias: silver.p}\n",
     )
     issues = validate_file(path, project_root=tmp_path)
-    assert len(issues) == 1
-    assert issues[0].severity == "warning"
-    assert issues[0].location == "run_date"
-    assert "Required parameter 'run_date'" in issues[0].message
+    assert [(i.severity, i.code, i.location) for i in issues] == [
+        ("warning", "P101", "params.run_date")
+    ]
 
 
 def test_unresolved_variable_is_warning(tmp_path: Path) -> None:
     path = _write(
         tmp_path,
         "var.thread",
-        'config_version: "1.0"\n'
+        'config_version: "2.0"\n'
+        "sources:\n"
+        '  main: {type: delta, alias: "${param.missing}"}\n'
+        "target: {alias: silver.v}\n",
+    )
+    issues = validate_file(path, project_root=tmp_path)
+    assert [(i.severity, i.code) for i in issues] == [("warning", "P110")]
+
+
+def test_unknown_variable_namespace_stays_error(tmp_path: Path) -> None:
+    """Only a missing run-time value is downgraded; a malformed reference is not."""
+    path = _write(
+        tmp_path,
+        "ns.thread",
+        'config_version: "2.0"\n'
         "sources:\n"
         '  main: {type: delta, alias: "${env.missing}"}\n'
         "target: {alias: silver.v}\n",
     )
     issues = validate_file(path, project_root=tmp_path)
-    assert [(i.severity, i.location) for i in issues] == [("warning", "env.missing")]
+    assert [(i.severity, i.code) for i in issues] == [("error", "P112")]
 
 
 @pytest.mark.parametrize(
-    ("name", "text", "fragment"),
+    ("name", "text", "code"),
     [
         (
             "ver.thread",
             'config_version: "9.0"\nsources: {main: {type: delta, alias: a}}\ntarget: {alias: b}\n',
-            "Unsupported thread config version",
+            "C203",
         ),
-        ("yaml.thread", 'config_version: "1.0"\nsources: [unclosed\n', "Invalid YAML syntax"),
+        ("yaml.thread", 'config_version: "2.0"\nsources: [unclosed\n', "C005"),
         (
             "named.thread",
-            'config_version: "1.0"\nname: other\n'
+            'config_version: "2.0"\nname: other\n'
             "sources: {main: {type: delta, alias: a}}\ntarget: {alias: b}\n",
-            "does not match filename stem",
+            "C205",
         ),
     ],
 )
-def test_other_config_errors_are_errors(
-    tmp_path: Path, name: str, text: str, fragment: str
-) -> None:
+def test_other_config_errors_are_errors(tmp_path: Path, name: str, text: str, code: str) -> None:
     path = _write(tmp_path, name, text)
     issues = validate_file(path, project_root=tmp_path)
-    assert len(issues) == 1
-    assert issues[0].severity == "error"
-    assert issues[0].file == name
-    assert fragment in issues[0].message
+    assert [(i.severity, i.code, i.file) for i in issues] == [("error", code, name)]
 
 
 def test_missing_ref_is_reported_on_the_referencing_file(tmp_path: Path) -> None:
-    path = _write(tmp_path, "w.weave", 'config_version: "1.0"\nthreads: [{ref: nope.thread}]\n')
+    path = _write(tmp_path, "w.weave", 'config_version: "2.0"\nthreads: [{ref: nope.thread}]\n')
     issues = validate_file(path, project_root=tmp_path)
-    assert len(issues) == 1
-    assert issues[0].severity == "error"
-    assert issues[0].file == "w.weave"
-    assert "nope.thread" in issues[0].message
+    assert [(i.severity, i.code, i.file, i.location) for i in issues] == [
+        ("error", "C301", "w.weave", "threads.0.ref")
+    ]
 
 
 def test_child_thread_error_is_attributed_to_child(tmp_path: Path) -> None:
-    _write(tmp_path, "staging/bad.thread", 'config_version: "1.0"\nsources: {}\n')
+    _write(tmp_path, "staging/bad.thread", 'config_version: "2.0"\nsources: {}\n')
     path = _write(
-        tmp_path, "w.weave", 'config_version: "1.0"\nthreads: [{ref: staging/bad.thread}]\n'
+        tmp_path, "w.weave", 'config_version: "2.0"\nthreads: [{ref: staging/bad.thread}]\n'
     )
     issues = validate_file(path, project_root=tmp_path)
-    assert issues
-    assert {i.file for i in issues} == {"staging/bad.thread"}
+    assert [(i.code, i.file) for i in issues] == [("C101", "staging/bad.thread")]
 
 
 def test_file_outside_project_uses_given_path(tmp_path: Path) -> None:
-    path = _write(tmp_path, "no_target.thread", 'config_version: "1.0"\nsources: {}\n')
+    path = _write(tmp_path, "no_target.thread", 'config_version: "2.0"\nsources: {}\n')
     issues = validate_file(path, project_root=None)
     assert issues
     assert {i.file for i in issues} == {str(path)}
 
 
 def test_broken_ref_outside_project_adds_hint(tmp_path: Path) -> None:
-    path = _write(tmp_path, "w.weave", 'config_version: "1.0"\nthreads: [{ref: nope.thread}]\n')
+    path = _write(tmp_path, "w.weave", 'config_version: "2.0"\nthreads: [{ref: nope.thread}]\n')
     issues = validate_file(path, project_root=None)
-    assert len(issues) == 1
-    assert ".weevr project" in issues[0].message
+    assert [i.code for i in issues] == ["C301"]
+    assert issues[0].hint is not None
+    assert "weevr.yaml" in issues[0].hint
 
 
-class _Strict(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+def _raise_with(monkeypatch: pytest.MonkeyPatch, exc: Exception) -> None:
+    def fake_load_config(*args: object, **kwargs: object) -> None:
+        raise exc
 
-    name: str
+    monkeypatch.setattr(engine, "load_config", fake_load_config)
 
 
-def test_unknown_field_error_carries_upgrade_hint(
+def test_unknown_key_carries_upgrade_hint(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = _write(tmp_path, "x.thread", GOOD_THREAD)
+    unknown = Diagnostic(
+        code="C110",
+        name="unknown-key",
+        severity=Severity.ERROR,
+        category=Category.CONFIG,
+        message="Unknown key 'shiny'",
+        file=str(path),
+        pointer="/shiny",
+    )
+    _raise_with(monkeypatch, ConfigSchemaError("Schema validation failed", diagnostics=[unknown]))
+    [issue] = validate_file(path, project_root=tmp_path)
+    assert (issue.code, issue.location, issue.file) == ("C110", "shiny", "x.thread")
+    assert issue.hint is not None
+    assert "pip install --upgrade weevr-core" in issue.hint
+
+
+def test_failed_load_without_diagnostics_is_still_an_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = _write(tmp_path, "x.thread", GOOD_THREAD)
-    with pytest.raises(ValidationError) as exc_info:
-        _Strict.model_validate({"name": "a", "shiny": 1})
-    cause = exc_info.value
+    _raise_with(monkeypatch, ConfigSchemaError("Schema validation failed"))
+    assert [
+        (i.severity, i.code, i.message) for i in validate_file(path, project_root=tmp_path)
+    ] == [("error", "CLI103", "Schema validation failed")]
 
-    def fake_load_config(*args: object, **kwargs: object) -> None:
-        raise ConfigSchemaError("Schema validation failed", cause=cause, file_path=str(path))
 
-    monkeypatch.setattr(engine, "load_config", fake_load_config)
+def test_every_diagnostic_of_a_load_is_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _write(tmp_path, "x.thread", GOOD_THREAD)
+    other = _write(tmp_path, "y.thread", GOOD_THREAD)
+    first = Diagnostic(
+        code="C101", name="missing-field", severity=Severity.ERROR,
+        category=Category.CONFIG, message="target is required", file=str(path), pointer="/target",
+    )  # fmt: skip
+    second = Diagnostic(
+        code="P101", name="missing-required-parameter", severity=Severity.ERROR,
+        category=Category.CONFIG, message="p is missing", file=str(other), pointer="/params/p",
+    )  # fmt: skip
+    _raise_with(monkeypatch, ConfigSchemaError("failed", diagnostics=[first, second]))
     issues = validate_file(path, project_root=tmp_path)
-    assert len(issues) == 1
-    assert issues[0].location == "shiny"
-    assert "pip install --upgrade weevr-core" in issues[0].message
+    assert [(i.severity, i.code, i.file) for i in issues] == [
+        ("error", "C101", "x.thread"),
+        ("warning", "P101", "y.thread"),
+    ]
 
 
 _PLAIN_THREAD = (
-    'config_version: "1.0"\n'
+    'config_version: "2.0"\n'
     "sources: {fact: {type: csv, path: data/fact.csv}}\n"
     "target: {path: Tables/fact}\n"
     "write: {mode: overwrite}\n"
 )
 
 
-def test_value_error_prefix_is_dropped(tmp_path: Path) -> None:
+def test_invalid_pre_step_is_error_on_the_weave(tmp_path: Path) -> None:
     _write(tmp_path, "a/fact.thread", _PLAIN_THREAD)
     weave = _write(
         tmp_path,
         "a/nightly.weave",
-        'config_version: "1.0"\n'
+        'config_version: "2.0"\n'
         "threads: [{ref: a/fact.thread}]\n"
         "pre_steps:\n"
         "  - {type: quality_gate, name: no_shrink, check: row_count_delta, target: fact,\n"
         "     max_decrease_pct: 10}\n",
     )
     issues = validate_file(weave, project_root=tmp_path)
-    assert [(i.severity, i.file, i.location) for i in issues] == [
-        ("error", "a/nightly.weave", "pre_steps")
+    assert [(i.severity, i.code, i.file, i.location) for i in issues] == [
+        ("error", "C404", "a/nightly.weave", "pre_steps")
     ]
-    assert issues[0].message.startswith("pre_steps[0] ('no_shrink'):")
-
-
-class _Checked(BaseModel):
-    name: str
-
-    @field_validator("name")
-    @classmethod
-    def _check(cls, value: str) -> str:
-        if value == "prefixed":
-            raise ValueError("Value error, said twice")
-        if value == "custom":
-            raise PydanticCustomError("value_error", "no prefix here")
-        return value
-
-
-@pytest.mark.parametrize(
-    ("name", "expected"),
-    [("prefixed", "Value error, said twice"), ("custom", "no prefix here")],
-)
-def test_value_error_prefix_is_dropped_once_and_only_when_present(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, expected: str
-) -> None:
-    path = _write(tmp_path, "x.thread", GOOD_THREAD)
-    with pytest.raises(ValidationError) as exc_info:
-        _Checked.model_validate({"name": name})
-    cause = exc_info.value
-    assert cause.errors()[0]["type"] == "value_error"
-
-    def fake_load_config(*args: object, **kwargs: object) -> None:
-        raise ConfigSchemaError("Schema validation failed", cause=cause, file_path=str(path))
-
-    monkeypatch.setattr(engine, "load_config", fake_load_config)
-    issues = validate_file(path, project_root=tmp_path)
-    assert [i.message for i in issues] == [expected]
 
 
 def test_unexpected_exceptions_propagate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -310,7 +318,7 @@ def test_dedupe_issues_keeps_different_codes_and_lines() -> None:
 @pytest.mark.parametrize("ref", ['"/"', '""', "../outside.thread", "/staging/a.thread"])
 def test_bad_ref_forms_are_reported_on_the_weave(tmp_path: Path, ref: str) -> None:
     _write(tmp_path, "staging/a.thread", GOOD_THREAD)
-    path = _write(tmp_path, "w.weave", f'config_version: "1.0"\nthreads:\n  - ref: {ref}\n')
+    path = _write(tmp_path, "w.weave", f'config_version: "2.0"\nthreads:\n  - ref: {ref}\n')
     issues = validate_file(path, project_root=tmp_path)
     assert [(i.severity, i.file) for i in issues] == [("error", "w.weave")]
 
@@ -319,36 +327,34 @@ def test_non_utf8_file_is_an_error_not_a_crash(tmp_path: Path) -> None:
     path = tmp_path / "bin.thread"
     path.write_bytes(b"\xff\xfe\x00bad")
     issues = validate_file(path, project_root=tmp_path)
-    assert [(i.severity, i.file) for i in issues] == [("error", "bin.thread")]
-    assert "UnicodeDecodeError" in issues[0].message
+    assert [(i.severity, i.code, i.file) for i in issues] == [("error", "C003", "bin.thread")]
 
 
 def test_non_string_ref_is_an_error_not_a_crash(tmp_path: Path) -> None:
-    path = _write(tmp_path, "num.loom", 'config_version: "1.0"\nweaves:\n  - ref: 7\n')
+    path = _write(tmp_path, "num.loom", 'config_version: "2.0"\nweaves:\n  - ref: 7\n')
     issues = validate_file(path, project_root=tmp_path)
-    assert [(i.severity, i.file) for i in issues] == [("error", "num.loom")]
+    assert [(i.severity, i.code, i.file) for i in issues] == [("error", "C304", "num.loom")]
 
 
 def test_duplicate_weave_names_in_loom_are_error_on_loom(tmp_path: Path) -> None:
     _write(tmp_path, "a/t1.thread", GOOD_THREAD.replace("silver.good", "silver.a"))
     _write(tmp_path, "b/t2.thread", GOOD_THREAD.replace("silver.good", "silver.b"))
-    _write(tmp_path, "a/main.weave", 'config_version: "1.0"\nthreads: [{ref: a/t1.thread}]\n')
-    _write(tmp_path, "b/main.weave", 'config_version: "1.0"\nthreads: [{ref: b/t2.thread}]\n')
+    _write(tmp_path, "a/main.weave", 'config_version: "2.0"\nthreads: [{ref: a/t1.thread}]\n')
+    _write(tmp_path, "b/main.weave", 'config_version: "2.0"\nthreads: [{ref: b/t2.thread}]\n')
     path = _write(
         tmp_path,
         "daily.loom",
-        'config_version: "1.0"\nweaves: [{ref: a/main.weave}, {ref: b/main.weave}]\n',
+        'config_version: "2.0"\nweaves: [{ref: a/main.weave}, {ref: b/main.weave}]\n',
     )
     issues = validate_file(path, project_root=tmp_path)
-    assert [(i.severity, i.file) for i in issues] == [("error", "daily.loom")]
-    assert "Duplicate weave name 'main'" in issues[0].message
+    assert [(i.severity, i.code, i.file) for i in issues] == [("error", "C350", "daily.loom")]
 
 
 def test_dimension_thread_with_write_mode_is_error_on_thread(tmp_path: Path) -> None:
     _write(
         tmp_path,
         "dim.thread",
-        'config_version: "1.0"\n'
+        'config_version: "2.0"\n'
         "sources: {main: {type: delta, alias: silver.raw}}\n"
         "target:\n"
         "  alias: gold.dim\n"
@@ -357,26 +363,26 @@ def test_dimension_thread_with_write_mode_is_error_on_thread(tmp_path: Path) -> 
         "    surrogate_key: {name: dim_sk, columns: [id]}\n"
         "write: {mode: overwrite}\n",
     )
-    path = _write(tmp_path, "w.weave", 'config_version: "1.0"\nthreads: [{ref: dim.thread}]\n')
+    path = _write(tmp_path, "w.weave", 'config_version: "2.0"\nthreads: [{ref: dim.thread}]\n')
     issues = validate_file(path, project_root=tmp_path)
-    assert [(i.severity, i.file) for i in issues] == [("error", "dim.thread")]
-    assert "write.mode" in issues[0].message
+    assert [(i.severity, i.code, i.file, i.location) for i in issues] == [
+        ("error", "C486", "dim.thread", "write.mode")
+    ]
 
 
 def test_resolve_with_undefined_lookup_is_error_on_thread(tmp_path: Path) -> None:
     _write(
         tmp_path,
         "res.thread",
-        'config_version: "1.0"\n'
+        'config_version: "2.0"\n'
         "sources: {main: {type: delta, alias: silver.raw}}\n"
         "steps:\n"
         "  - resolve: {name: cust_sk, lookup: missing, match: {cust_id: id}, pk: sk}\n"
         "target: {alias: silver.res}\n",
     )
-    path = _write(tmp_path, "w.weave", 'config_version: "1.0"\nthreads: [{ref: res.thread}]\n')
+    path = _write(tmp_path, "w.weave", 'config_version: "2.0"\nthreads: [{ref: res.thread}]\n')
     issues = validate_file(path, project_root=tmp_path)
-    assert [(i.severity, i.file) for i in issues] == [("error", "res.thread")]
-    assert "undefined lookup 'missing'" in issues[0].message
+    assert [(i.severity, i.code, i.file) for i in issues] == [("error", "R120", "res.thread")]
 
 
 def test_hierarchy_variables_in_export_path_are_deferred(tmp_path: Path) -> None:
@@ -409,16 +415,17 @@ def test_undefined_column_set_error_names_the_set(tmp_path: Path) -> None:
     _write(
         tmp_path,
         "b/fact.thread",
-        'config_version: "1.0"\n'
+        'config_version: "2.0"\n'
         "sources: {fact: {type: csv, path: data/fact.csv}}\n"
         "steps:\n"
         "  - rename: {column_set: std}\n"
         "target: {path: Tables/fact_b}\n",
     )
     weave = _write(
-        tmp_path, "b/sales.weave", 'config_version: "1.0"\nthreads: [{ref: b/fact.thread}]\n'
+        tmp_path, "b/sales.weave", 'config_version: "2.0"\nthreads: [{ref: b/fact.thread}]\n'
     )
     [issue] = validate_file(weave, project_root=tmp_path)
+    assert issue.code == "R124"
     assert undefined_column_set(issue.message) == "std"
 
 
