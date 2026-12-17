@@ -1149,7 +1149,7 @@ wheels = [
 
 [[package]]
 name = "weevr-cli"
-version = "3.0.0-alpha.1"
+version = "3.0.0-alpha.2"
 source = { editable = "." }
 dependencies = [
     { name = "azure-identity" },
