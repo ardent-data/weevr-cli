@@ -7,6 +7,8 @@ from pathlib import Path
 
 import yaml
 
+from weevr_cli.documents import kind_from_extension
+
 
 def write_weevr_yaml(root: Path, name: str = "test_project") -> Path:
     """Write a minimal ``weevr.yaml`` at ``root``, making it a project root.
@@ -49,3 +51,23 @@ def make_v1_layout(root: Path) -> Path:
         encoding="utf-8",
     )
     return root
+
+
+def write_doc(path: Path, text: str) -> Path:
+    """Write a weevr document, declaring its kind from the extension when the text doesn't.
+
+    Lets a test give just a document's body: ``a.thread`` gets ``kind: thread``.
+
+    Args:
+        path: Where to write (parent folders are created).
+        text: The document's YAML.
+
+    Returns:
+        ``path``.
+    """
+    kind = kind_from_extension(path)
+    if kind is not None and not text.startswith("kind:"):
+        text = f"kind: {kind}\n{text}"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path

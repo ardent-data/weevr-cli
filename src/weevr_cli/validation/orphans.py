@@ -9,6 +9,7 @@ from __future__ import annotations
 import posixpath
 from typing import Any
 
+from weevr_cli.validation.codes import cli_issue
 from weevr_cli.validation.results import ValidationIssue
 
 
@@ -89,10 +90,10 @@ def find_orphans(files: dict[str, Any], all_paths: list[str]) -> list[Validation
         if normalized_path not in referenced:
             referrer = "loom" if normalized_path.endswith(".weave") else "weave or loom"
             issues.append(
-                ValidationIssue(
-                    severity="warning",
-                    message=f"Orphaned file: not referenced by any {referrer}",
-                    file=normalized_path,
+                cli_issue(
+                    "CLI101",
+                    f"Orphaned file: not referenced by any {referrer}",
+                    normalized_path,
                 )
             )
 

@@ -6,19 +6,13 @@ import logging
 import re
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
-from typing import Literal
 
-from pydantic import ValidationError
 from weevr.config import load_config
-from weevr.errors import (
-    ConfigError,
-    ConfigSchemaError,
-    ReferenceResolutionError,
-    VariableResolutionError,
-    WeevError,
-)
+from weevr.diagnostics import Diagnostic
+from weevr.errors import WeevError
 
-from weevr_cli.validation.results import ValidationIssue
+from weevr_cli.validation.codes import cli_issue
+from weevr_cli.validation.results import Severity, ValidationIssue
 
 # There is no Fabric runtime on a workstation or CI runner, so ${fabric.x}
 # references get placeholder strings. weevr-core takes them as the load's
@@ -30,7 +24,17 @@ FABRIC_PLACEHOLDERS: dict[str, str] = {
     "workspace_name": "<fabric.workspace_name>",
 }
 
-_NO_PROJECT_HINT = "(run from inside a .weevr project so references resolve)"
+# Validation runs without a run context, so a declared param with no value
+# (P101) or a variable nothing defines yet (P110) is expected, not a mistake
+# in the file. weevr-core reports both as errors; the CLI reports warnings,
+# which --strict turns back into errors.
+SEVERITY_OVERRIDES: dict[str, Severity] = {"P101": "warning", "P110": "warning"}
+
+_UNKNOWN_KEY = "C110"
+_REFERENCE_CODES = frozenset({"C301", "C303", "C304"})
+_NO_PROJECT_HINT = (
+    "Run from inside a weevr project (a folder with weevr.yaml) so references resolve."
+)
 
 # weevr-core raises WeevError for config problems, but some malformed input
 # escapes as a plain exception: a file that is not UTF-8 (UnicodeDecodeError,
@@ -57,8 +61,8 @@ def _upgrade_hint() -> str:
     except PackageNotFoundError:
         installed = "unknown"
     return (
-        f"(weevr-core {installed} installed — if this is a newer weevr feature, "
-        "upgrade: pip install --upgrade weevr-core)"
+        f"weevr-core {installed} is installed. If this is a newer weevr feature, "
+        "upgrade: pip install --upgrade weevr-core"
     )
 
 
@@ -72,76 +76,58 @@ def display_path(path: Path, project_root: Path | None) -> str:
     return str(path)
 
 
-def _issue_file(exc: WeevError, validated: Path, project_root: Path | None) -> str:
-    """Pick the file an exception belongs to.
+def issue_file(file: str | None, fallback: str, project_root: Path | None) -> str:
+    """Pick the file to report a diagnostic on.
 
-    weevr-core names the file it was loading when the error happened. For a
-    bad ``ref:`` it names the ref string itself, which is not a real file, so
-    the issue goes on the file being validated instead.
+    weevr-core names the file a problem is in. For a bad ``ref:`` it names the
+    ref string itself, which is not a real file, and some diagnostics name no
+    file; those go on ``fallback``, the file being checked.
     """
-    file_path = getattr(exc, "file_path", None)
-    if file_path:
-        candidate = Path(file_path)
+    if file:
+        candidate = Path(file)
         if candidate.is_absolute() and candidate.is_file():
             return display_path(candidate, project_root)
-    return display_path(validated, project_root)
+    return fallback
 
 
-def _severity(exc: WeevError) -> Literal["error", "warning"]:
-    if isinstance(exc, VariableResolutionError):
-        return "warning"
-    # A declared param with no runtime value is expected when validating
-    # without a run context. weevr-core raises the same exception type for
-    # structural errors, so match on the message; if the wording changes the
-    # param is reported as an error, which is the safe direction.
-    if (
-        isinstance(exc, ConfigSchemaError)
-        and exc.config_key is not None
-        and "Required parameter" in exc.message
-    ):
-        return "warning"
-    return "error"
+def issue_from_diagnostic(
+    diagnostic: Diagnostic, *, fallback: str, project_root: Path | None
+) -> ValidationIssue:
+    """Turn one weevr-core diagnostic into an issue, applying the CLI's severity overrides.
 
+    Args:
+        diagnostic: The diagnostic.
+        fallback: The file to report it on when it names no real file.
+        project_root: The project root, for project-relative paths.
 
-# Pydantic words every ValueError raised in a validator as "Value error, <text>".
-_VALUE_ERROR_PREFIX = "Value error, "
-
-
-def _pydantic_message(error_type: str, message: str) -> str:
-    """Return a pydantic error message without the prefix pydantic adds to ValueErrors."""
-    if error_type == "value_error" and message.startswith(_VALUE_ERROR_PREFIX):
-        return message[len(_VALUE_ERROR_PREFIX) :]
-    return message
-
-
-def _is_unknown_field(error_type: str, message: str) -> bool:
-    return error_type == "extra_forbidden" or "Extra inputs are not permitted" in message
+    Returns:
+        The issue.
+    """
+    issue = ValidationIssue.from_diagnostic(
+        diagnostic,
+        file=issue_file(diagnostic.file, fallback, project_root),
+        severity=SEVERITY_OVERRIDES.get(diagnostic.code),
+    )
+    if issue.hint is None and issue.code == _UNKNOWN_KEY:
+        issue.hint = _upgrade_hint()
+    if issue.hint is None and issue.code in _REFERENCE_CODES and project_root is None:
+        issue.hint = _NO_PROJECT_HINT
+    return issue
 
 
 def _issues_from_exception(
     exc: WeevError, validated: Path, project_root: Path | None
 ) -> list[ValidationIssue]:
-    severity = _severity(exc)
-    file = _issue_file(exc, validated, project_root)
-
-    if isinstance(exc.cause, ValidationError):
-        issues: list[ValidationIssue] = []
-        for error in exc.cause.errors():
-            message = _pydantic_message(error["type"], error["msg"])
-            if _is_unknown_field(error["type"], message):
-                message = f"{message} {_upgrade_hint()}"
-            location = ".".join(str(part) for part in error["loc"]) or None
-            issues.append(ValidationIssue(severity, message, file, location))
-        if issues:
-            return issues
-
-    message = exc.message
-    if _is_unknown_field("", message):
-        message = f"{message} {_upgrade_hint()}"
-    if isinstance(exc, ReferenceResolutionError) and project_root is None:
-        message = f"{message} {_NO_PROJECT_HINT}"
-    location = exc.config_key if isinstance(exc, ConfigError) else None
-    return [ValidationIssue(severity, message, file, location)]
+    fallback = display_path(validated, project_root)
+    issues = [
+        issue_from_diagnostic(d, fallback=fallback, project_root=project_root)
+        for d in exc.diagnostics
+    ]
+    if issues:
+        return issues
+    # Every load failure weevr-core raises should carry diagnostics; if one
+    # doesn't, still report the file as broken rather than valid.
+    return [cli_issue("CLI103", exc.message, fallback)]
 
 
 def validate_file(path: Path, *, project_root: Path | None = None) -> list[ValidationIssue]:
@@ -164,13 +150,14 @@ def validate_file(path: Path, *, project_root: Path | None = None) -> list[Valid
         return _issues_from_exception(exc, path, project_root)
     except LOAD_FAILURES as exc:
         message = f"Cannot load file: {type(exc).__name__}: {exc}"
-        return [ValidationIssue("error", message, display_path(path, project_root))]
+        return [cli_issue("CLI103", message, display_path(path, project_root))]
     return []
 
 
-# weevr-core 1.x gives no error code for a rename step whose column set no
-# visible scope defines, only this wording. It is the one place the CLI
-# depends on it; if the wording changes, the error is reported as is.
+# weevr-core reports a rename step whose column set no visible scope defines
+# as R124, but names the set only in the message. The loom-supplied column set
+# check reads it from there; if the wording changes, the error is reported as is.
+UNDEFINED_COLUMN_SET = "R124"
 _UNDEFINED_COLUMN_SET = re.compile(r"references undefined column set '([^']+)'")
 
 
@@ -193,10 +180,17 @@ def dedupe_issues(issues: list[ValidationIssue]) -> list[ValidationIssue]:
     A broken thread is reported when it is validated and again for every
     weave that references it; all of those name the thread's file.
     """
-    seen: set[tuple[str, str, str | None, str]] = set()
+    seen: set[tuple[object, ...]] = set()
     unique: list[ValidationIssue] = []
     for issue in issues:
-        key = (issue.severity, issue.file, issue.location, issue.message)
+        key = (
+            issue.severity,
+            issue.code,
+            issue.file,
+            issue.location,
+            issue.line,
+            issue.message,
+        )
         if key not in seen:
             seen.add(key)
             unique.append(issue)

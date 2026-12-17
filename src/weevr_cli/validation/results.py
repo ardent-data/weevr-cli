@@ -3,7 +3,24 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
+
+if TYPE_CHECKING:
+    from weevr.diagnostics import Diagnostic
+
+Severity = Literal["error", "warning"]
+
+
+def pointer_to_location(pointer: str | None) -> str | None:
+    """Turn a JSON pointer into the dotted path issues have always used.
+
+    ``/target/mapping_mode`` becomes ``target.mapping_mode``; the root pointer
+    and a missing one give ``None``.
+    """
+    if not pointer:
+        return None
+    tokens = pointer.lstrip("/").split("/")
+    return ".".join(t.replace("~1", "/").replace("~0", "~") for t in tokens)
 
 
 @dataclass
@@ -14,13 +31,58 @@ class ValidationIssue:
         severity: Either "error" or "warning".
         message: Human-readable description of the issue.
         file: Path to the file where the issue was found.
-        location: Optional JSON-path-like location within the file.
+        location: Optional dotted path to the value within the file.
+        code: Stable code: weevr-core's (``C103``) or the CLI's (``CLI101``).
+        name: Kebab-case label for the code.
+        line: 1-based line in ``file``, when known.
+        column: 1-based column in ``file``, when known.
+        pointer: JSON pointer to the value within ``file``.
+        hint: What to change, when known.
+        docs_url: Where the code is documented.
     """
 
-    severity: Literal["error", "warning"]
+    severity: Severity
     message: str
     file: str
     location: str | None = None
+    code: str | None = None
+    name: str | None = None
+    line: int | None = None
+    column: int | None = None
+    pointer: str | None = None
+    hint: str | None = None
+    docs_url: str | None = None
+
+    @classmethod
+    def from_diagnostic(
+        cls, diagnostic: Diagnostic, *, file: str, severity: Severity | None = None
+    ) -> ValidationIssue:
+        """Build an issue from one of weevr-core's diagnostics.
+
+        Args:
+            diagnostic: The diagnostic to report.
+            file: The file to report it on, as shown to the user.
+            severity: Overrides the diagnostic's severity. weevr-core's
+                ``info`` is reported as a warning.
+
+        Returns:
+            The issue.
+        """
+        if severity is None:
+            severity = "error" if diagnostic.severity.value == "error" else "warning"
+        return cls(
+            severity=severity,
+            message=diagnostic.message,
+            file=file,
+            location=pointer_to_location(diagnostic.pointer),
+            code=diagnostic.code,
+            name=diagnostic.name,
+            line=diagnostic.line,
+            column=diagnostic.column,
+            pointer=diagnostic.pointer,
+            hint=diagnostic.hint or None,
+            docs_url=diagnostic.docs_url,
+        )
 
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-serializable dictionary."""
@@ -29,6 +91,13 @@ class ValidationIssue:
             "file": self.file,
             "message": self.message,
             "location": self.location,
+            "code": self.code,
+            "name": self.name,
+            "line": self.line,
+            "column": self.column,
+            "pointer": self.pointer,
+            "hint": self.hint,
+            "docs_url": self.docs_url,
         }
 
 

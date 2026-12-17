@@ -50,7 +50,9 @@ markdown_extensions:
 nav:
   - Home: index.md
   - Getting Started: getting-started.md
-  - CLI Reference: cli/index.md
+  - CLI Reference:
+      - Commands: cli/index.md
+      - Validation Output: cli/diagnostics.md
   - Configuration: configuration/index.md
   - Guides:
       - Reference Syntax: guides/reference-syntax.md

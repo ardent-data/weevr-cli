@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from weevr.diagnostics import Category, Diagnostic, Severity
+
 from weevr_cli.validation.results import ValidationIssue, ValidationResult
 
 
@@ -87,3 +89,64 @@ def test_validation_result_to_dict() -> None:
     assert data["files_checked"] == 5
     assert len(data["issues"]) == 2
     assert data["issues"][0]["severity"] == "error"
+
+
+def _diag(**overrides: object) -> Diagnostic:
+    fields: dict[str, object] = {
+        "code": "C103",
+        "name": "invalid-value",
+        "severity": Severity.ERROR,
+        "category": Category.CONFIG,
+        "message": "Input should be 'auto' or 'explicit'",
+        "file": "/p/t.thread",
+        "pointer": "/target/mapping_mode",
+        "line": 4,
+        "column": 30,
+        "hint": "Use auto or explicit.",
+        "docs_url": "https://example.test/diagnostics/#c103",
+    }
+    fields.update(overrides)
+    return Diagnostic(**fields)  # type: ignore[arg-type]
+
+
+def test_issue_from_diagnostic_maps_fields() -> None:
+    issue = ValidationIssue.from_diagnostic(_diag(), file="t.thread")
+    assert issue.to_dict() == {
+        "severity": "error",
+        "file": "t.thread",
+        "message": "Input should be 'auto' or 'explicit'",
+        "location": "target.mapping_mode",
+        "code": "C103",
+        "name": "invalid-value",
+        "line": 4,
+        "column": 30,
+        "pointer": "/target/mapping_mode",
+        "hint": "Use auto or explicit.",
+        "docs_url": "https://example.test/diagnostics/#c103",
+    }
+
+
+def test_issue_from_diagnostic_root_pointer_has_no_location() -> None:
+    assert ValidationIssue.from_diagnostic(_diag(pointer=""), file="t").location is None
+    assert ValidationIssue.from_diagnostic(_diag(pointer=None), file="t").location is None
+
+
+def test_issue_from_diagnostic_pointer_unescapes_tokens() -> None:
+    issue = ValidationIssue.from_diagnostic(_diag(pointer="/steps/0/a~1b~0c"), file="t")
+    assert issue.location == "steps.0.a/b~c"
+
+
+def test_issue_from_diagnostic_severity_override_and_info() -> None:
+    assert ValidationIssue.from_diagnostic(_diag(), file="t", severity="warning").severity == (
+        "warning"
+    )
+    info = _diag(severity=Severity.INFO)
+    assert ValidationIssue.from_diagnostic(info, file="t").severity == "warning"
+
+
+def test_plain_issue_dict_has_every_key() -> None:
+    issue = ValidationIssue("warning", "m", "f")
+    assert set(issue.to_dict()) == {
+        "severity", "file", "message", "location", "code", "name",
+        "line", "column", "pointer", "hint", "docs_url",
+    }  # fmt: skip

@@ -32,9 +32,13 @@ weevr 2.0 projects, from the project root to new files.
 - **No stray warning on fresh projects.** `validate` (and `deploy`'s pre-deploy check) no
   longer warns that a `fabric` runtime parameter is unused. `${fabric.workspace_id}`,
   `${fabric.lakehouse_id}` and `${fabric.workspace_name}` resolve to placeholders again.
-- **Still not working with weevr 2.0 documents:** what `weevr validate` reports (it still
-  reads weevr-core 1.x shapes), `weevr list --format dag`, and pre-deploy validation in
-  `weevr deploy` (use `--skip-validation`).
+- **`validate` reports coded diagnostics.** Every problem has a stable code (weevr-core's,
+  such as `C103`, or the CLI's own `CLI101`–`CLI103`), with its line, column and a hint when
+  weevr-core gives one. `--json` issues gain `code`, `name`, `line`, `column`, `pointer`,
+  `hint` and `docs_url`; the existing keys are unchanged. The text output is one line per
+  issue instead of a table. See [Validation Output](cli/diagnostics.md).
+- **`validate`, pre-deploy validation and `weevr list --format dag` work with weevr 2.0
+  documents.**
 
 ## 3.0.0-alpha.1 (pre-release)
 
