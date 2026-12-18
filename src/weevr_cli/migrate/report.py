@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import difflib
 from typing import Any
 
 from rich.console import Console
@@ -31,6 +32,23 @@ def report_json(migration: Migration, *, written: bool) -> dict[str, Any]:
         "issues": [issue.to_dict() for issue in migration.issues],
         "exit_code": exit_code(migration),
     }
+
+
+def unified_diff(migration: Migration) -> str:
+    """A unified diff of every file the migration changes or creates."""
+    chunks: list[str] = []
+    for rel in sorted(migration.outputs):
+        before = migration.originals.get(rel, b"").decode("utf-8")
+        after = migration.outputs[rel].decode("utf-8")
+        source = f"a/{rel}" if rel in migration.originals else "/dev/null"
+        for line in difflib.unified_diff(
+            before.splitlines(keepends=True),
+            after.splitlines(keepends=True),
+            fromfile=source,
+            tofile=f"b/{rel}",
+        ):
+            chunks.append(line if line.endswith(("\n", "\r")) else line + "\n")
+    return "".join(chunks)
 
 
 def summary(migration: Migration) -> str:

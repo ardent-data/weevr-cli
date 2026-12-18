@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from weevr_cli.migrate.git_guard import guard
 from weevr_cli.migrate.project import plan_migration, write_migration
-from weevr_cli.migrate.report import exit_code, render_report, report_json
+from weevr_cli.migrate.report import exit_code, render_report, report_json, unified_diff
 from weevr_cli.output import print_error, print_json
 from weevr_cli.project import NotFound, ProjectLocation, Root, V1Layout
 from weevr_cli.state import AppState
@@ -33,15 +34,40 @@ def resolve_target(path: Path | None, location: ProjectLocation) -> Path | tuple
     return NO_PROJECT_MESSAGE, "no_v1_project"
 
 
-def run_migrate(target: Path, *, state: AppState) -> int:
-    """Migrate ``target`` in place and report; returns the exit code."""
+def run_migrate(
+    target: Path, *, state: AppState, diff: bool = False, check: bool = False, force: bool = False
+) -> int:
+    """Migrate ``target`` in place (or preview it) and report; returns the exit code.
+
+    Args:
+        target: The project folder.
+        state: Application state.
+        diff: Print a unified diff and write nothing.
+        check: Write nothing; exit 1 when anything would change.
+        force: Write even when git couldn't undo it.
+    """
     migration = plan_migration(target)
-    write_migration(migration)
+    preview = diff or check
+    if not preview and migration.outputs and not force:
+        refusal = guard(target)
+        if refusal is not None:
+            return fail(*refusal, state=state)
+    if not preview:
+        write_migration(migration)
+    code = exit_code(migration)
+    if check and migration.outputs:
+        code = 1
     if state.json_mode:
-        print_json(report_json(migration, written=True))
-    else:
-        render_report(migration, state.console, written=True)
-    return exit_code(migration)
+        data = report_json(migration, written=not preview)
+        if diff:
+            data["diff"] = unified_diff(migration)
+        data["exit_code"] = code
+        print_json(data)
+        return code
+    if diff:
+        state.console.out(unified_diff(migration), end="", highlight=False)
+    render_report(migration, state.console, written=not preview)
+    return code
 
 
 def fail(message: str, code: str, *, state: AppState) -> int:

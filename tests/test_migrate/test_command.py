@@ -28,7 +28,7 @@ def test_migrates_the_v1_project_it_runs_in(
 ) -> None:
     root = _v1_project(tmp_path)
     monkeypatch.chdir(root)
-    result = runner.invoke(app, ["migrate"], terminal_width=200)
+    result = runner.invoke(app, ["migrate", "--force"], terminal_width=200)
     assert result.exit_code == 0, result.output
     assert (root / "a.thread").read_text() == 'kind: thread\nconfig_version: "2.0"\nsources: {}\n'
     assert "name: sales" in (root / "weevr.yaml").read_text()
@@ -38,7 +38,7 @@ def test_migrates_the_v1_project_it_runs_in(
 
 def test_path_argument_names_the_folder(tmp_path: Path) -> None:
     root = _v1_project(tmp_path)
-    result = runner.invoke(app, ["migrate", str(root)])
+    result = runner.invoke(app, ["migrate", str(root), "--force"])
     assert result.exit_code == 0, result.output
     assert (root / "weevr.yaml").exists()
 
@@ -47,7 +47,7 @@ def test_json_report(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     root = _v1_project(tmp_path)
     (root / "flow.thread").write_text('{config_version: "1.0"}\n', encoding="utf-8")
     monkeypatch.chdir(root)
-    result = runner.invoke(app, ["--json", "migrate"])
+    result = runner.invoke(app, ["--json", "migrate", "--force"])
     assert result.exit_code == 1
     data = json.loads(result.output)
     assert set(data) == {
