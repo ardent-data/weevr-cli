@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from weevr.config import load_resolved as _core_load_resolved
 from weevr.config.document import ResolvedDocument
@@ -11,7 +12,9 @@ from weevr.result import LoadedConfig
 from weevr_cli.validation.engine import FABRIC_PLACEHOLDERS, display_path
 
 
-def load_resolved(path: Path, *, project_root: Path | None = None) -> LoadedConfig:
+def load_resolved(
+    path: Path, *, project_root: Path | None = None, params: dict[str, Any] | None = None
+) -> LoadedConfig:
     """Load a thread, weave, or loom with its hydrated child threads and weaves.
 
     Runs the same load as validation, with the same Fabric placeholders as
@@ -21,6 +24,7 @@ def load_resolved(path: Path, *, project_root: Path | None = None) -> LoadedConf
     Args:
         path: The ``.thread``, ``.weave``, or ``.loom`` file.
         project_root: The project root; defaults to the file's directory.
+        params: Param values to load with (see ``engine.check_file``).
 
     Returns:
         The loaded config: its ``document`` tree (every child with the file
@@ -29,7 +33,12 @@ def load_resolved(path: Path, *, project_root: Path | None = None) -> LoadedConf
     Raises:
         weevr.errors.WeevError: If the config fails to load.
     """
-    return _core_load_resolved(path, project_root=project_root, fabric_context=FABRIC_PLACEHOLDERS)
+    return _core_load_resolved(
+        path,
+        runtime_params=params or None,
+        project_root=project_root,
+        fabric_context=FABRIC_PLACEHOLDERS,
+    )
 
 
 def source_file(node: ResolvedDocument, project_root: Path | None) -> str | None:

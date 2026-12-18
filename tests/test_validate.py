@@ -12,6 +12,7 @@ from typer.testing import CliRunner
 from tests.helpers import write_doc, write_weevr_yaml
 from weevr_cli.cli import app
 from weevr_cli.commands import validate as validate_cmd
+from weevr_cli.validation.engine import FileCheck
 from weevr_cli.validation.results import ValidationIssue
 
 runner = CliRunner()
@@ -437,7 +438,7 @@ def test_validate_schema_error_has_location(
 
 _PARAM_THREAD = (
     'config_version: "2.0"\n'
-    "params: {run_date: {type: string}}\n"
+    "params: {run_date: {name: run_date, type: string}}\n"
     "sources:\n"
     '  raw: {type: csv, path: "Files/${param.run_date}.csv"}\n'
     "target: {path: Tables/raw}\n"
@@ -1132,12 +1133,12 @@ def test_validate_plan_checks_key_on_declared_kind(
     )
     checked: list[str] = []
 
-    def spy(path: Path, *, project_root: Path | None = None) -> list:
+    def spy(path: Path, *, project_root: Path | None = None, params: object = None) -> list:
         checked.append(path.relative_to(project).as_posix())
         return []
 
     monkeypatch.setattr("weevr_cli.commands.validate.check_resolved", spy)
-    monkeypatch.setattr("weevr_cli.commands.validate.validate_file", lambda *a, **k: [])
+    monkeypatch.setattr("weevr_cli.commands.validate.check_file", lambda *a, **k: FileCheck([], {}))
     monkeypatch.chdir(project)
     _json_validate([])
     assert checked == ["flows/daily.yaml", "flows/staging.yaml"]
@@ -1277,7 +1278,7 @@ def test_validate_text_output_prints_message_and_hint_literally(
         "error", "bad [red]value[/red]", "a.thread", code="C103", name="invalid-value",
         hint="use [bold]auto[/bold]",
     )  # fmt: skip
-    monkeypatch.setattr(validate_cmd, "validate_file", lambda *a, **k: [marked])
+    monkeypatch.setattr(validate_cmd, "check_file", lambda *a, **k: FileCheck([marked], None))
     result = runner.invoke(app, ["validate", "a.thread"])
     assert "bad [red]value[/red]" in result.output
     assert "hint: use [bold]auto[/bold]" in result.output
@@ -1303,3 +1304,79 @@ def test_thread_load_warning_reported_once_on_thread_file(
     result = runner.invoke(app, ["--json", "validate"])
     issues = [(i["code"], i["file"]) for i in json.loads(result.output)["issues"]]
     assert issues == [("C484", "staging/stg_customers.thread")]
+
+
+def _required_param(name: str, type_: str = "string") -> str:
+    return f'  {name}: {{name: {name}, type: "{type_}", required: true}}\n'
+
+
+def _project_with_required_params(tmp_path: Path) -> Path:
+    """Two required project params, a bare reference, and a weave with unordered writers."""
+    project = _make_project(
+        tmp_path,
+        {
+            "s/bare.thread": 'config_version: "2.0"\n'
+            'sources: {main: {type: delta, alias: "silver.${x}"}}\n'
+            "target: {alias: silver.bare}\n",
+            "s/a.thread": 'config_version: "2.0"\n'
+            "sources: {main: {type: delta, alias: silver.one}}\n"
+            "target: {alias: silver.same}\n",
+            "s/b.thread": 'config_version: "2.0"\n'
+            "sources: {main: {type: delta, alias: silver.two}}\n"
+            "target: {alias: silver.same}\n",
+            "w.weave": 'config_version: "2.0"\nthreads:\n  - ref: s/a.thread\n  - ref: s/b.thread\n'
+            "  - ref: s/bare.thread\n",
+            "daily.loom": 'config_version: "2.0"\nweaves:\n  - ref: w.weave\n',
+        },
+    )
+    with (project / "weevr.yaml").open("a", encoding="utf-8") as f:
+        f.write("params:\n" + _required_param("region") + _required_param("batch", "int"))
+    return project
+
+
+def test_required_project_params_do_not_hide_other_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project_with_required_params(tmp_path)
+    monkeypatch.chdir(project)
+    result = runner.invoke(app, ["--json", "validate"])
+    issues = json.loads(result.output)["issues"]
+    found = sorted((i["severity"], i["code"], i["file"]) for i in issues)
+    assert ("error", "P111", "s/bare.thread") in found
+    p101 = [i for i in issues if i["code"] == "P101"]
+    assert sorted((i["file"], i["location"]) for i in p101) == [
+        ("weevr.yaml", "params.batch"),
+        ("weevr.yaml", "params.region"),
+    ]
+    assert all(i["line"] is not None for i in p101)
+    assert result.exit_code == 1
+
+
+def test_required_project_params_alone_pass_unless_strict(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project_with_required_params(tmp_path)
+    (project / "s" / "bare.thread").unlink()
+    (project / "s" / "b.thread").unlink()
+    write_doc(project / "w.weave", 'config_version: "2.0"\nthreads:\n  - ref: s/a.thread\n')
+    monkeypatch.chdir(project)
+    result = runner.invoke(app, ["--json", "validate"])
+    codes = sorted(i["code"] for i in json.loads(result.output)["issues"])
+    assert codes == ["P101", "P101"]
+    assert result.exit_code == 0
+    assert runner.invoke(app, ["validate", "--strict"]).exit_code == 1
+
+
+def test_required_project_params_keep_plan_checks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project_with_required_params(tmp_path)
+    write_doc(
+        project / "w.weave",
+        'config_version: "2.0"\nthreads:\n  - ref: s/a.thread\n  - ref: s/b.thread\n',
+    )
+    (project / "s" / "bare.thread").unlink()
+    monkeypatch.chdir(project)
+    result = runner.invoke(app, ["--json", "validate"])
+    found = {(i["code"], i["file"]) for i in json.loads(result.output)["issues"]}
+    assert ("D102", "w.weave") in found

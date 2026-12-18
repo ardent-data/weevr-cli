@@ -20,11 +20,11 @@ from weevr_cli.state import AppState
 from weevr_cli.validation.codes import cli_issue
 from weevr_cli.validation.engine import (
     UNDEFINED_COLUMN_SET,
+    check_file,
     dedupe_issues,
     display_path,
     silence_weevr_logging,
     undefined_column_set,
-    validate_file,
 )
 from weevr_cli.validation.loom_scope import LoomScope
 from weevr_cli.validation.orphans import find_orphans
@@ -239,14 +239,18 @@ def run_validate(
     )
 
     for file_path, kind in files_to_check:
-        file_issues = validate_file(file_path, project_root=project_root)
+        check = check_file(file_path, project_root=project_root)
+        file_issues = check.issues
         if looms is not None and project_root is not None and kind == "weave":
             file_issues = _loom_supplied_column_sets(file_issues, file_path, project_root, looms)
         all_issues.extend(file_issues)
-        # Plan-time checks need a clean load, so they run only for weaves and
-        # looms that passed.
-        if not file_issues and kind in ("weave", "loom"):
-            all_issues.extend(check_resolved(file_path, project_root=project_root))
+        # Plan-time checks need a load with no errors, so they run only for
+        # weaves and looms that loaded, with the values they loaded with.
+        loaded = check.values is not None and not any(i.severity == "error" for i in file_issues)
+        if loaded and kind in ("weave", "loom"):
+            all_issues.extend(
+                check_resolved(file_path, project_root=project_root, params=check.values)
+            )
 
     # Orphan detection only in full-project mode (no target arg)
     if project_root is not None and target_path is None:

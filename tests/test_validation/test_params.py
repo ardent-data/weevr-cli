@@ -1,0 +1,131 @@
+"""Tests for params with no value at validate time: placeholders and the retry."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from weevr.diagnostics import diagnostic as make_diagnostic
+from weevr.errors import ConfigError
+
+from tests.helpers import write_doc, write_weevr_yaml
+from weevr_cli.validation import engine
+from weevr_cli.validation.engine import check_file
+from weevr_cli.validation.params import pointer_position
+from weevr_cli.validation.results import ValidationIssue
+
+_TYPES = {
+    "string": "x",
+    "int": "1",
+    "float": "1.5",
+    "bool": "true",
+    "date": "2024-01-31",
+    "timestamp": "2024-01-31T00:00:00",
+    "list[string]": "[a]",
+}
+
+
+def _project(root: Path, params: str = "") -> Path:
+    write_weevr_yaml(root)
+    if params:
+        with (root / "weevr.yaml").open("a", encoding="utf-8") as f:
+            f.write("params:\n" + params)
+    return root
+
+
+def _required(name: str, type_: str = "string") -> str:
+    return f'  {name}: {{name: {name}, type: "{type_}", required: true}}\n'
+
+
+def _codes(issues: list[ValidationIssue]) -> list[tuple[str, str | None, str, str | None]]:
+    return [(i.severity, i.code, i.file, i.location) for i in issues]
+
+
+@pytest.mark.parametrize("type_", sorted(_TYPES))
+def test_placeholder_loads_for_each_type(tmp_path: Path, type_: str) -> None:
+    root = _project(tmp_path, _required("p", type_))
+    path = write_doc(
+        root / "t.thread",
+        'config_version: "2.0"\n'
+        'sources: {main: {type: delta, alias: "silver.t_${param.p}"}}\n'
+        'target: {path: "abfss://ws@x/Tables/t_${param.p}"}\n'
+        "steps:\n"
+        "  - filter: {expr: \"col = '${param.p}'\"}\n",
+    )
+    check = check_file(path, project_root=root)
+    assert _codes(check.issues) == [("warning", "P101", "weevr.yaml", "params.p")]
+    assert check.values is not None
+
+
+def test_every_missing_project_param_is_reported_with_a_line(tmp_path: Path) -> None:
+    root = _project(tmp_path, _required("region") + _required("batch", "int"))
+    path = write_doc(
+        root / "t.thread",
+        'config_version: "2.0"\nsources: {main: {type: delta, alias: silver.raw}}\n'
+        "target: {alias: silver.t}\n",
+    )
+    issues = check_file(path, project_root=root).issues
+    assert sorted(_codes(issues)) == [
+        ("warning", "P101", "weevr.yaml", "params.batch"),
+        ("warning", "P101", "weevr.yaml", "params.region"),
+    ]
+    assert all(i.line is not None for i in issues)
+
+
+def test_retry_gets_past_a_missing_param_to_the_real_error(tmp_path: Path) -> None:
+    root = _project(tmp_path, _required("region"))
+    path = write_doc(
+        root / "t.thread",
+        'config_version: "2.0"\nsources: {main: {type: delta, alias: "silver.${x}"}}\n'
+        "target: {alias: silver.t}\n",
+    )
+    check = check_file(path, project_root=root)
+    assert _codes(check.issues) == [
+        ("warning", "P101", "weevr.yaml", "params.region"),
+        ("error", "P111", "t.thread", "sources.main.alias"),
+    ]
+    assert check.values is None
+
+
+def test_failure_with_another_error_is_not_retried(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _project(tmp_path, _required("region"))
+    path = write_doc(root / "t.thread", 'config_version: "2.0"\n')
+    calls: list[object] = []
+
+    def fail(*args: object, **kwargs: object) -> None:
+        calls.append(kwargs.get("runtime_params"))
+        raise ConfigError(
+            "two problems",
+            diagnostics=[
+                make_diagnostic("P101", "missing", pointer="/params/region"),
+                make_diagnostic("C101", "missing field"),
+            ],
+        )
+
+    monkeypatch.setattr(engine, "load_config", fail)
+    check = check_file(path, project_root=root)
+    assert len(calls) == 1
+    assert [i.code for i in check.issues] == ["P101", "C101"]
+    assert check.values is None
+
+
+def test_pointer_position(tmp_path: Path) -> None:
+    path = tmp_path / "w.weave"
+    path.write_text(
+        "kind: weave\n"
+        "params:\n"
+        "  run: {type: string}\n"
+        "threads:\n"
+        "  - name: inline\n"
+        "    sources:\n"
+        "      main: {type: delta, alias: x}\n",
+        encoding="utf-8",
+    )
+    assert pointer_position(path, "/params/run") == (3, 3)
+    assert pointer_position(path, "/threads/0/sources/main/alias") == (7, 27)
+    assert pointer_position(path, "/threads/0/name") == (5, 5)
+    assert pointer_position(path, "/threads/3/name") is None
+    assert pointer_position(path, "/nope") is None
+    assert pointer_position(tmp_path / "missing.yaml", "/a") is None

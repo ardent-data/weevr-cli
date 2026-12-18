@@ -15,7 +15,7 @@ from rich.tree import Tree
 from weevr.engine.planner import ExecutionPlan
 
 from weevr_cli.listing.models import DependencyGraph
-from weevr_cli.validation.engine import LOAD_FAILURES
+from weevr_cli.validation.engine import LOAD_FAILURES, check_file
 from weevr_cli.validation.resolved import load_resolved, own_weave_files
 
 
@@ -46,7 +46,10 @@ def _plans_for(project_root: Path, rel: str) -> tuple[list[ExecutionPlan], dict[
         defined inline in the loom are absent).
     """
     try:
-        loaded = load_resolved(project_root / rel, project_root=project_root)
+        # Params with no value get the placeholders validate uses, so a
+        # project with required params can still be planned.
+        values = check_file(project_root / rel, project_root=project_root).values
+        loaded = load_resolved(project_root / rel, project_root=project_root, params=values)
         plans = loaded.execution_plan or []
     except LOAD_FAILURES as exc:
         raise DagError(f"{rel}: {exc}") from exc

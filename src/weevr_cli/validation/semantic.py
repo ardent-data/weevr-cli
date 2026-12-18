@@ -10,6 +10,7 @@ before deploy.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from weevr.diagnostics import diagnostic as make_diagnostic
 
@@ -18,7 +19,9 @@ from weevr_cli.validation.resolved import load_resolved, node_files, weave_files
 from weevr_cli.validation.results import ValidationIssue
 
 
-def check_resolved(path: Path, *, project_root: Path | None = None) -> list[ValidationIssue]:
+def check_resolved(
+    path: Path, *, project_root: Path | None = None, params: dict[str, Any] | None = None
+) -> list[ValidationIssue]:
     """Report a weave or loom's load warnings and the engine's plan-time checks.
 
     Call this only for files that already passed :func:`validate_file`; a file
@@ -28,13 +31,14 @@ def check_resolved(path: Path, *, project_root: Path | None = None) -> list[Vali
     Args:
         path: The ``.weave`` or ``.loom`` file.
         project_root: The project root.
+        params: The param values the file passed validation with.
 
     Returns:
         Issues on the file the thread or weave they concern is written in,
         or on ``path`` when that can't be told.
     """
     try:
-        loaded = load_resolved(path, project_root=project_root)
+        loaded = load_resolved(path, project_root=project_root, params=params)
     except LOAD_FAILURES:
         return []
 

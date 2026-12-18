@@ -157,3 +157,11 @@ def test_dot_slash_loom_ref_does_not_duplicate_weave(tmp_path: Path) -> None:
     )
     plans = build_weave_plans(project, build_dependency_graph(project))
     assert [(p.file, p.weave) for p in plans] == [("staging.weave", "staging")]
+
+
+def test_dag_plans_a_project_with_required_params(tmp_path: Path) -> None:
+    project = _make_project(tmp_path)
+    with (project / "weevr.yaml").open("a", encoding="utf-8") as f:
+        f.write("params:\n  region: {name: region, type: string, required: true}\n")
+    plans = build_weave_plans(project, build_dependency_graph(project))
+    assert [(p.file, p.weave) for p in plans] == [("staging.weave", "staging")]
