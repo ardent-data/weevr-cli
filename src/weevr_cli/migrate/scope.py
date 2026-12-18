@@ -29,11 +29,17 @@ class ProjectContext:
         parents: For each document, the documents that reference it.
         params: For each document, the param names its ``params:`` blocks
             declare (its inline weaves' and threads' included).
+        defaults: For each document, its root ``defaults:`` keys in order, each
+            with whether rule 8 can convert it.
+        converted: For each document, the ``defaults:`` keys rule 8 converts
+            because a reference in the project resolves to them.
     """
 
     files: frozenset[str] = frozenset()
     parents: Mapping[str, frozenset[str]] = field(default_factory=dict)
     params: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    defaults: Mapping[str, Mapping[str, bool]] = field(default_factory=dict)
+    converted: Mapping[str, frozenset[str]] = field(default_factory=dict)
 
     def weave_file(self, name: str) -> str | None:
         """The ``<name>.weave`` path at the project root, when that file exists."""
@@ -71,10 +77,12 @@ def build_context(
     weave_files = frozenset(p for p in files if p.endswith(".weave"))
     parents: dict[str, set[str]] = {}
     params: dict[str, frozenset[str]] = {}
+    defaults: dict[str, dict[str, bool]] = {}
     for path, parsed in documents.items():
         if parsed is None or not isinstance(parsed.root, yaml.MappingNode):
             continue
         params[path] = declared_params(parsed.root)
+        defaults[path] = defaults_keys(parsed.root)
         for child in children(parsed.root, files, weave_files):
             if child != path:
                 parents.setdefault(child, set()).add(path)
@@ -82,6 +90,7 @@ def build_context(
         files,
         {child: frozenset(of) for child, of in parents.items()},
         params,
+        defaults,
     )
 
 
@@ -93,6 +102,65 @@ def declared_params(root: yaml.Node) -> frozenset[str]:
         if entry is not None and isinstance(entry[1], yaml.MappingNode):
             names.update(k.value for k, _ in entry[1].value if isinstance(k, yaml.ScalarNode))
     return frozenset(names)
+
+
+def defaults_keys(root: yaml.Node) -> dict[str, bool]:
+    """The root ``defaults:`` keys in order, each with whether rule 8 can convert it.
+
+    A key converts when ``defaults:`` is a block mapping, the root ``params:``
+    is absent or a block mapping, and its value is a one-line scalar (not
+    null, without an anchor or tag) or a one-line flow list of strings, on the
+    key's own line.
+    """
+    entry = mapping_entry(root, "defaults")
+    if entry is None or not isinstance(entry[1], yaml.MappingNode):
+        return {}
+    block = entry[1]
+    params = mapping_entry(root, "params")
+    params_ok = params is None or (
+        isinstance(params[1], yaml.MappingNode) and not params[1].flow_style
+    )
+    keys: dict[str, bool] = {}
+    for key, value in block.value:
+        if not isinstance(key, yaml.ScalarNode):
+            continue
+        keys.setdefault(
+            key.value,
+            params_ok and not block.flow_style and _convertible(key, value),
+        )
+    return keys
+
+
+_CONVERTIBLE_TAGS = frozenset(
+    f"tag:yaml.org,2002:{name}" for name in ("bool", "int", "float", "str", "timestamp")
+)
+
+
+def _convertible(key: yaml.ScalarNode, value: yaml.Node) -> bool:
+    line = key.start_mark.line
+    if key.style is not None or key.tag != "tag:yaml.org,2002:str":
+        return False
+    if value.start_mark.line != line or value.end_mark.line != line:
+        return False
+    if _starts_with_property(value):
+        return False
+    if isinstance(value, yaml.ScalarNode):
+        return value.style in (None, "'", '"') and value.tag in _CONVERTIBLE_TAGS
+    if isinstance(value, yaml.SequenceNode):
+        return bool(value.flow_style) and all(
+            isinstance(item, yaml.ScalarNode) and item.tag == "tag:yaml.org,2002:str"
+            for item in value.value
+        )
+    return False
+
+
+def _starts_with_property(node: yaml.Node) -> bool:
+    """Whether the node's text starts with an anchor or a tag."""
+    mark = node.start_mark
+    buffer = getattr(mark, "buffer", None)
+    if not isinstance(buffer, str):
+        return True
+    return buffer[mark.pointer : mark.pointer + 1] in ("&", "!")
 
 
 def children(

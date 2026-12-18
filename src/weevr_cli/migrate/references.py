@@ -1,9 +1,10 @@
-"""Rules 6, 7, 9 and 10: a bare ``${x}`` is given a namespace.
+"""Rules 6 to 10: a bare ``${x}`` is given a namespace.
 
 weevr 2 reads only namespaced references (``${param.x}``, ``${fabric.x}``,
 ...). Each bare one is rewritten by the first rule that matches its name in
-the document's scope chain: a declared param (7), a Fabric key (9), or
-anything else, which becomes a param and is reported as a fallback (10).
+the document's scope chain: a declared param (7), a ``defaults:`` key that
+rule 8 turns into a param, a Fabric key (9), or anything else, which becomes
+a param and is reported as a fallback (10).
 
 The ``${name}`` / ``${name:-default}`` pattern is the engine's own, so it ends
 at the first ``}``: in ``${x:-${y}}`` only the outer reference is rewritten.
@@ -12,14 +13,14 @@ at the first ``}``: in ``${x:-${y}}`` only the outer reference is rewritten.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Iterator, Mapping
+from dataclasses import dataclass, field
 from typing import Any
 
 import yaml
 
 from weevr_cli.migrate.document import Draft, Problem, Rewrite
-from weevr_cli.migrate.scope import declared_params
+from weevr_cli.migrate.scope import ProjectContext, declared_params, defaults_keys
 from weevr_cli.validation.codes import cli_issue
 
 REFERENCE = re.compile(r"\$\{([^}:]+?)(?::-(.*?))?\}")
@@ -45,9 +46,12 @@ class Classifier:
 
     Attributes:
         params: Param names declared anywhere in the chain.
+        defaults: For each name rule 8 converts, the document whose
+            ``defaults:`` key it is (the nearest in the chain that has the key).
     """
 
     params: frozenset[str] = frozenset()
+    defaults: Mapping[str, str] = field(default_factory=dict)
 
     def classify(self, name: str) -> tuple[str, int] | None:
         """``(namespace, rule)`` for a bare name; None when it already has a namespace."""
@@ -56,6 +60,8 @@ class Classifier:
             return None
         if first in self.params:
             return "param", 7
+        if first in self.defaults:
+            return "param", 8
         if "." not in name and name in FABRIC_KEYS:
             return "fabric", 9
         return "param", 10
@@ -85,26 +91,53 @@ def rewrite_string(value: str, classifier: Classifier) -> tuple[str, list[Found]
     return REFERENCE.sub(sub, value), found
 
 
+def classifier_of(path: str, root: yaml.Node, context: ProjectContext) -> Classifier:
+    """The classifier of a document's scope chain, its own declarations read from ``root``.
+
+    A ``defaults:`` key belongs to the nearest document in the chain that has
+    it; when that key can't be converted, the name falls to rule 10 rather
+    than to a farther document's key.
+    """
+    chain = context.chain(path)
+    params = set(declared_params(root))
+    for other in chain[1:]:
+        params.update(context.params.get(other, frozenset()))
+    owners: dict[str, str] = {}
+    decided: set[str] = set()
+    for other in chain:
+        keys = defaults_keys(root) if other == path else context.defaults.get(other, {})
+        for key, convertible in keys.items():
+            if key in decided:
+                continue
+            decided.add(key)
+            if convertible:
+                owners[key] = other
+    return Classifier(frozenset(params), owners)
+
+
 def classifier_for(draft: Draft) -> Classifier:
-    """The classifier of the draft's scope chain (the document's own params included)."""
-    params = set(declared_params(draft.parsed.root))
-    for path in draft.context.chain(draft.path)[1:]:
-        params.update(draft.context.params.get(path, frozenset()))
-    return Classifier(frozenset(params))
+    """The classifier of the draft's scope chain."""
+    return classifier_of(draft.path, draft.parsed.root, draft.context)
+
+
+def value_scalars(root: yaml.Node) -> Iterator[yaml.ScalarNode]:
+    """Every string scalar that is a value (never a key), aliases once."""
+    for node, is_key in _nodes(root):
+        if not is_key and isinstance(node, yaml.ScalarNode) and node.tag == _STR_TAG:
+            yield node
 
 
 def apply(draft: Draft) -> None:
     """Rewrite the draft's bare references, in its text and its expected data."""
     classifier = classifier_for(draft)
     inserts: dict[int, list[tuple[int, Found]]] = {}
-    for node in _nodes(draft.parsed.root):
-        if isinstance(node, yaml.MappingNode):
-            for key, _ in node.value:
-                if isinstance(key, yaml.ScalarNode) and any(
-                    classifier.is_bare(m) for m in REFERENCE.finditer(key.value)
-                ):
-                    draft.leave("a reference in a mapping key can't be rewritten", key)
-        elif isinstance(node, yaml.ScalarNode) and node.tag == _STR_TAG:
+    for node, is_key in _nodes(draft.parsed.root):
+        if not isinstance(node, yaml.ScalarNode):
+            continue
+        if is_key:
+            if any(classifier.is_bare(m) for m in REFERENCE.finditer(node.value)):
+                draft.leave("a reference in a mapping key can't be rewritten", node)
+        elif node.tag == _STR_TAG:
             _locate(draft, node, classifier, inserts)
     if draft.problems or not inserts:
         return
@@ -169,22 +202,22 @@ def _record(draft: Draft, line: int, found: Found) -> None:
         )
 
 
-def _nodes(root: yaml.Node) -> list[yaml.Node]:
-    """Every node once, aliases included only at their anchor."""
+def _nodes(root: yaml.Node) -> list[tuple[yaml.Node, bool]]:
+    """Every node once, in document order, each with whether it is a mapping key."""
     seen: set[int] = set()
-    out: list[yaml.Node] = []
-    stack = [root]
+    out: list[tuple[yaml.Node, bool]] = []
+    stack: list[tuple[yaml.Node, bool]] = [(root, False)]
     while stack:
-        node = stack.pop()
+        node, is_key = stack.pop()
         if id(node) in seen:
             continue
         seen.add(id(node))
-        out.append(node)
+        out.append((node, is_key))
         if isinstance(node, yaml.MappingNode):
             for key, value in reversed(node.value):
-                stack.extend((value, key))
+                stack.extend(((value, False), (key, True)))
         elif isinstance(node, yaml.SequenceNode):
-            stack.extend(reversed(node.value))
+            stack.extend((item, False) for item in reversed(node.value))
     return out
 
 

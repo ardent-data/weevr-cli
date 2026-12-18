@@ -158,7 +158,7 @@ def migrate_document(path: str, raw: str, context: ProjectContext | None = None)
     Returns:
         The result; the caller writes ``output`` when the status is ``migrated``.
     """
-    from weevr_cli.migrate import envelope, looms, references
+    from weevr_cli.migrate import defaults, envelope, looms, references
 
     text = Text.parse(raw)
     parsed = Parsed.of(text)
@@ -187,6 +187,7 @@ def migrate_document(path: str, raw: str, context: ProjectContext | None = None)
     draft = Draft(path, kind, text, parsed, context or ProjectContext())
     envelope.apply(draft)
     looms.apply(draft)
+    defaults.apply(draft)
     references.apply(draft)
     if draft.problems:
         return left_as_v1(path, draft.problems)

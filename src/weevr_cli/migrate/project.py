@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
+from weevr_cli.migrate.defaults import with_conversions
 from weevr_cli.migrate.detect import KIND_BY_SUFFIX, Parsed, is_migratable_path
 from weevr_cli.migrate.document import (
     DocumentResult,
@@ -96,7 +97,8 @@ def plan_migration(root: Path, *, project_id: str | None = None) -> Migration:
     contents = {
         rel: path.read_bytes() for rel, path in sorted(paths.items()) if is_migratable_path(rel)
     }
-    context = build_context({rel: _parse(data) for rel, data in contents.items()}, frozenset(paths))
+    documents = {rel: _parse(data) for rel, data in contents.items()}
+    context = with_conversions(build_context(documents, frozenset(paths)), documents)
     for rel in sorted(paths):
         if rel not in contents:
             migration.files.append(FileResult(rel, "unchanged"))

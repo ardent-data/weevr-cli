@@ -233,9 +233,9 @@ def test_project_report_lists_rewrites(tmp_path: Path) -> None:
         "line": 8,
         "from": "${env}",
         "to": "${param.env}",
-        "rule": 10,
+        "rule": 8,
         "dotted": False,
-        "fallback": True,
+        "fallback": False,
     }
     by_name = {(r["from"], r["rule"]) for r in orders}
     assert ("${region}", 7) in by_name
