@@ -308,7 +308,7 @@ def status(
 def list_cmd(
     ctx: typer.Context,
     format: str = typer.Option(
-        "tree", "--format", "-f", help="Output format: tree, table, or dag."
+        "tree", "--format", "-f", help="Output format: tree, table, dag, or params."
     ),
 ) -> None:
     """Display project structure and dependency relationships."""
