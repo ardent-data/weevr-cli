@@ -12,6 +12,7 @@ from typer.testing import CliRunner
 from tests.helpers import write_doc, write_weevr_yaml
 from weevr_cli.cli import app
 from weevr_cli.commands import validate as validate_cmd
+from weevr_cli.validation.engine import FileCheck
 from weevr_cli.validation.results import ValidationIssue
 
 runner = CliRunner()
@@ -437,7 +438,7 @@ def test_validate_schema_error_has_location(
 
 _PARAM_THREAD = (
     'config_version: "2.0"\n'
-    "params: {run_date: {type: string}}\n"
+    "params: {run_date: {name: run_date, type: string}}\n"
     "sources:\n"
     '  raw: {type: csv, path: "Files/${param.run_date}.csv"}\n'
     "target: {path: Tables/raw}\n"
@@ -1132,12 +1133,12 @@ def test_validate_plan_checks_key_on_declared_kind(
     )
     checked: list[str] = []
 
-    def spy(path: Path, *, project_root: Path | None = None) -> list:
+    def spy(path: Path, *, project_root: Path | None = None, params: object = None) -> list:
         checked.append(path.relative_to(project).as_posix())
         return []
 
     monkeypatch.setattr("weevr_cli.commands.validate.check_resolved", spy)
-    monkeypatch.setattr("weevr_cli.commands.validate.validate_file", lambda *a, **k: [])
+    monkeypatch.setattr("weevr_cli.commands.validate.check_file", lambda *a, **k: FileCheck([], {}))
     monkeypatch.chdir(project)
     _json_validate([])
     assert checked == ["flows/daily.yaml", "flows/staging.yaml"]
@@ -1277,7 +1278,7 @@ def test_validate_text_output_prints_message_and_hint_literally(
         "error", "bad [red]value[/red]", "a.thread", code="C103", name="invalid-value",
         hint="use [bold]auto[/bold]",
     )  # fmt: skip
-    monkeypatch.setattr(validate_cmd, "validate_file", lambda *a, **k: [marked])
+    monkeypatch.setattr(validate_cmd, "check_file", lambda *a, **k: FileCheck([marked], None))
     result = runner.invoke(app, ["validate", "a.thread"])
     assert "bad [red]value[/red]" in result.output
     assert "hint: use [bold]auto[/bold]" in result.output
@@ -1303,3 +1304,330 @@ def test_thread_load_warning_reported_once_on_thread_file(
     result = runner.invoke(app, ["--json", "validate"])
     issues = [(i["code"], i["file"]) for i in json.loads(result.output)["issues"]]
     assert issues == [("C484", "staging/stg_customers.thread")]
+
+
+def _required_param(name: str, type_: str = "string") -> str:
+    return f'  {name}: {{name: {name}, type: "{type_}", required: true}}\n'
+
+
+def _project_with_required_params(tmp_path: Path) -> Path:
+    """Two required project params, a bare reference, and a weave with unordered writers."""
+    project = _make_project(
+        tmp_path,
+        {
+            "s/bare.thread": 'config_version: "2.0"\n'
+            'sources: {main: {type: delta, alias: "silver.${x}"}}\n'
+            "target: {alias: silver.bare}\n",
+            "s/a.thread": 'config_version: "2.0"\n'
+            "sources: {main: {type: delta, alias: silver.one}}\n"
+            "target: {alias: silver.same}\n",
+            "s/b.thread": 'config_version: "2.0"\n'
+            "sources: {main: {type: delta, alias: silver.two}}\n"
+            "target: {alias: silver.same}\n",
+            "w.weave": 'config_version: "2.0"\nthreads:\n  - ref: s/a.thread\n  - ref: s/b.thread\n'
+            "  - ref: s/bare.thread\n",
+            "daily.loom": 'config_version: "2.0"\nweaves:\n  - ref: w.weave\n',
+        },
+    )
+    with (project / "weevr.yaml").open("a", encoding="utf-8") as f:
+        f.write("params:\n" + _required_param("region") + _required_param("batch", "int"))
+    return project
+
+
+def test_required_project_params_do_not_hide_other_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project_with_required_params(tmp_path)
+    monkeypatch.chdir(project)
+    result = runner.invoke(app, ["--json", "validate"])
+    issues = json.loads(result.output)["issues"]
+    found = sorted((i["severity"], i["code"], i["file"]) for i in issues)
+    assert ("error", "P111", "s/bare.thread") in found
+    p101 = [i for i in issues if i["code"] == "P101"]
+    assert sorted((i["file"], i["location"]) for i in p101) == [
+        ("weevr.yaml", "params.batch"),
+        ("weevr.yaml", "params.region"),
+    ]
+    assert all(i["line"] is not None for i in p101)
+    assert result.exit_code == 1
+
+
+def test_required_project_params_alone_pass_unless_strict(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project_with_required_params(tmp_path)
+    (project / "s" / "bare.thread").unlink()
+    (project / "s" / "b.thread").unlink()
+    write_doc(project / "w.weave", 'config_version: "2.0"\nthreads:\n  - ref: s/a.thread\n')
+    monkeypatch.chdir(project)
+    result = runner.invoke(app, ["--json", "validate"])
+    codes = sorted(i["code"] for i in json.loads(result.output)["issues"])
+    assert codes == ["P101", "P101"]
+    assert result.exit_code == 0
+    assert runner.invoke(app, ["validate", "--strict"]).exit_code == 1
+
+
+def test_required_project_params_keep_plan_checks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project_with_required_params(tmp_path)
+    write_doc(
+        project / "w.weave",
+        'config_version: "2.0"\nthreads:\n  - ref: s/a.thread\n  - ref: s/b.thread\n',
+    )
+    (project / "s" / "bare.thread").unlink()
+    monkeypatch.chdir(project)
+    result = runner.invoke(app, ["--json", "validate"])
+    found = {(i["code"], i["file"]) for i in json.loads(result.output)["issues"]}
+    assert ("D102", "w.weave") in found
+
+
+_TEMPLATE_THREAD = (
+    'config_version: "2.0"\n'
+    'sources: {main: {type: delta, alias: "silver.${param.src}"}}\n'
+    "target: {alias: silver.same}\n"
+)
+
+
+def test_weave_with_template_thread_gets_load_warnings_and_plan_checks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(
+        tmp_path,
+        {
+            "s/tpl.thread": _TEMPLATE_THREAD,
+            "s/other.thread": 'config_version: "2.0"\n'
+            "sources: {main: {type: delta, alias: silver.raw}}\n"
+            "target: {alias: silver.same}\n",
+            "w.weave": 'config_version: "2.0"\nthreads:\n'
+            "  - ref: s/tpl.thread\n    params: {src: one, unused: x}\n"
+            "  - ref: s/other.thread\n",
+            "daily.loom": 'config_version: "2.0"\nweaves:\n  - ref: w.weave\n',
+        },
+    )
+    monkeypatch.chdir(project)
+    result = runner.invoke(app, ["--json", "validate"])
+    found = {(i["severity"], i["code"], i["file"]) for i in json.loads(result.output)["issues"]}
+    assert ("warning", "P110", "s/tpl.thread") in found
+    assert ("warning", "P120", "s/tpl.thread") in found
+    assert ("warning", "P123", "w.weave") in found
+    assert ("error", "D102", "w.weave") in found
+
+
+def test_strict_makes_template_param_warnings_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(tmp_path, {"s/tpl.thread": _TEMPLATE_THREAD})
+    monkeypatch.chdir(project)
+    data = _json_validate(["s/tpl.thread", "--strict"])
+    assert [(i["severity"], i["code"]) for i in data["issues"]] == [("error", "P110")]
+    assert data["exit_code"] == 1
+
+
+def test_param_values_replace_placeholders(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project_with_required_params(tmp_path)
+    (project / "s" / "bare.thread").unlink()
+    (project / "s" / "b.thread").unlink()
+    write_doc(project / "w.weave", 'config_version: "2.0"\nthreads:\n  - ref: s/a.thread\n')
+    monkeypatch.chdir(project)
+    result = runner.invoke(
+        app, ["--json", "validate", "--param", "region=eu", "--param", "batch=7"]
+    )
+    assert json.loads(result.output)["issues"] == []
+    assert result.exit_code == 0
+
+
+def test_param_value_of_wrong_type_is_an_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project_with_required_params(tmp_path)
+    monkeypatch.chdir(project)
+    result = runner.invoke(
+        app, ["--json", "validate", "--param", "region=eu", "--param", "batch=abc"]
+    )
+    codes = {(i["severity"], i["code"]) for i in json.loads(result.output)["issues"]}
+    assert ("error", "P102") in codes
+    assert result.exit_code == 1
+
+
+def test_unused_param_is_reported_once_and_never_shows_values(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project_with_required_params(tmp_path)
+    monkeypatch.chdir(project)
+    args = ["validate", "--param", "region=eu", "--param", "batch=7"]
+    args += ["--param", "typo=s3cr3t-value", "--param", "token=an0ther-s3cr3t"]
+    text = runner.invoke(app, args)
+    data = runner.invoke(app, ["--json", *args])
+    issues = json.loads(data.output)["issues"]
+    unused = sorted((i["code"], i["file"]) for i in issues if i["code"] == "CLI104")
+    assert unused == [("CLI104", "weevr.yaml"), ("CLI104", "weevr.yaml")]
+    assert not any(i["code"] == "P121" for i in issues)
+    for output in (text.output, data.output):
+        assert "s3cr3t-value" not in output
+        assert "an0ther-s3cr3t" not in output
+        assert "typo" in output
+
+
+def test_param_without_equals_is_a_usage_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(tmp_path, {"a.thread": _THREAD})
+    monkeypatch.chdir(project)
+    result = runner.invoke(app, ["validate", "--param", "novalue"])
+    assert result.exit_code == 2
+
+
+def test_unused_param_on_an_explicit_file_names_that_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(tmp_path, {"a.thread": _THREAD})
+    monkeypatch.chdir(project)
+    data = _json_validate(["a.thread", "--param", "nope=1"])
+    assert [(i["code"], i["file"]) for i in data["issues"]] == [("CLI104", "a.thread")]
+
+
+def test_deploy_has_no_param_option() -> None:
+    result = runner.invoke(app, ["deploy", "--help"])
+    assert "--param " not in result.output
+
+
+def _issue_keys(result_output: str) -> set[tuple[str, str, str]]:
+    issues = json.loads(result_output)["issues"]
+    return {(i["severity"], i["code"], i["file"]) for i in issues}
+
+
+@pytest.mark.parametrize(
+    ("alias", "code"),
+    [
+        ("silver.${x}", "P111"),
+        ("silver.${foo.x}", "P112"),
+        ("abfss://${fabric.workspce_id}@x/Tables/t", "P112"),
+    ],
+)
+def test_reference_namespace_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, alias: str, code: str
+) -> None:
+    project = _make_project(
+        tmp_path,
+        {
+            "t.thread": 'config_version: "2.0"\n'
+            f'sources: {{main: {{type: delta, alias: "{alias}"}}}}\n'
+            "target: {alias: silver.t}\n"
+        },
+    )
+    monkeypatch.chdir(project)
+    data = _json_validate(["t.thread"])
+    assert [(i["severity"], i["code"], i["file"]) for i in data["issues"]] == [
+        ("error", code, "t.thread")
+    ]
+    assert data["issues"][0]["line"] == 3
+
+
+def test_fabric_reference_draws_no_unresolved_warning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(
+        tmp_path,
+        {
+            "t.thread": 'config_version: "2.0"\n'
+            "sources: {main: {type: delta, alias: silver.raw}}\n"
+            'target: {path: "abfss://${fabric.workspace_id}@x/Tables/t"}\n'
+        },
+    )
+    monkeypatch.chdir(project)
+    assert _json_validate(["t.thread"])["issues"] == []
+
+
+def test_strict_params_makes_undeclared_param_an_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(
+        tmp_path,
+        {
+            "s/tpl.thread": _TEMPLATE_THREAD,
+            "w.weave": 'config_version: "2.0"\nthreads:\n'
+            "  - ref: s/tpl.thread\n    params: {src: one}\n",
+        },
+    )
+    with (project / "weevr.yaml").open("a", encoding="utf-8") as f:
+        f.write("strict_params: true\n")
+    monkeypatch.chdir(project)
+    result = runner.invoke(app, ["--json", "validate", "w.weave"])
+    assert ("error", "P120", "s/tpl.thread") in _issue_keys(result.output)
+    assert result.exit_code == 1
+
+
+def test_renamed_project_default_is_reported_with_line_and_hint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(tmp_path, {"t.thread": _THREAD})
+    with (project / "weevr.yaml").open("a", encoding="utf-8") as f:
+        f.write("defaults:\n  audit_columns:\n    loaded_at: current_timestamp()\n")
+    monkeypatch.chdir(project)
+    result = runner.invoke(app, ["--json", "validate"])
+    c112 = [i for i in json.loads(result.output)["issues"] if i["code"] == "C112"]
+    assert [(i["severity"], i["file"]) for i in c112] == [("error", "weevr.yaml")]
+    assert c112[0]["line"] is not None
+    assert c112[0]["hint"]
+
+
+def test_chained_thread_repeating_audit_columns_is_warned_on_its_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(
+        tmp_path,
+        {
+            "s/a.thread": 'config_version: "2.0"\n'
+            "sources: {main: {type: delta, alias: bronze.raw}}\n"
+            "target: {alias: silver.a}\n",
+            "s/b.thread": 'config_version: "2.0"\n'
+            "sources: {main: {type: delta, alias: silver.a}}\n"
+            "target: {alias: silver.b}\n",
+            "w.weave": 'config_version: "2.0"\nthreads:\n'
+            "  - ref: s/a.thread\n  - ref: s/b.thread\n",
+        },
+    )
+    with (project / "weevr.yaml").open("a", encoding="utf-8") as f:
+        f.write("defaults:\n  target:\n    audit_columns:\n      loaded_at: current_timestamp()\n")
+    monkeypatch.chdir(project)
+    result = runner.invoke(app, ["--json", "validate", "w.weave"])
+    assert ("warning", "R150", "s/b.thread") in _issue_keys(result.output)
+
+
+def test_bad_param_value_is_masked_in_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(
+        tmp_path,
+        {
+            "t.thread": 'config_version: "2.0"\n'
+            "params:\n  d: {name: d, type: date, required: true}\n"
+            'sources: {main: {type: delta, alias: "silver.t_${param.d}"}}\n'
+            "target: {alias: silver.t}\n"
+        },
+    )
+    monkeypatch.chdir(project)
+    for value in ("SECRETDATE", "SEC\\RET", "SEC\tRET", "SEC\"it's"):
+        args = ["validate", "t.thread", "--param", f"d={value}"]
+        text = runner.invoke(app, args, terminal_width=200)
+        data = runner.invoke(app, ["--json", *args])
+        issues = json.loads(data.output)["issues"]
+        assert [i["code"] for i in issues] == ["P103"]
+        assert "<value>" in issues[0]["message"]
+        for output in (text.output, data.output):
+            assert "SEC" not in output
+
+
+def test_param_is_not_called_unused_when_a_file_cannot_be_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(
+        tmp_path,
+        {"w.weave": 'config_version: "2.0"\nthreads:\n  - ref: missing.thread\n'},
+    )
+    monkeypatch.chdir(project)
+    data = _json_validate(["w.weave", "--param", "region=eu"])
+    codes = [i["code"] for i in data["issues"]]
+    assert "C301" in codes
+    assert "CLI104" not in codes

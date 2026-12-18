@@ -20,14 +20,15 @@ from weevr_cli.state import AppState
 from weevr_cli.validation.codes import cli_issue
 from weevr_cli.validation.engine import (
     UNDEFINED_COLUMN_SET,
+    check_file,
     dedupe_issues,
     display_path,
     silence_weevr_logging,
     undefined_column_set,
-    validate_file,
 )
 from weevr_cli.validation.loom_scope import LoomScope
 from weevr_cli.validation.orphans import find_orphans
+from weevr_cli.validation.params import mask_values
 from weevr_cli.validation.results import ValidationIssue, ValidationResult
 from weevr_cli.validation.semantic import check_resolved
 
@@ -155,18 +156,38 @@ def _render_rich(result: ValidationResult, state: AppState) -> None:
     )
 
 
+def _unused_params(
+    names: set[str], target_path: Path | None, project_root: Path | None
+) -> list[ValidationIssue]:
+    """One ``CLI104`` per ``--param`` name no checked file declares or uses."""
+    if target_path is None and project_root is not None:
+        file = "weevr.yaml"
+    else:
+        file = display_path(target_path or Path.cwd(), project_root)
+    return [
+        cli_issue(
+            "CLI104",
+            f"Param '{name}' was given with --param, but no checked file declares or uses it",
+            file,
+        )
+        for name in sorted(names)
+    ]
+
+
 def run_validate(
     path: str | None,
     *,
     strict: bool,
     project_root: Path | None,
     state: AppState,
+    params: dict[str, str] | None = None,
 ) -> None:
     """Execute the validate command.
 
     Args:
         path: Optional file or directory to validate.
         strict: Whether to treat warnings as errors.
+        params: Param values from ``--param``; they are masked in the output.
         project_root: The project root, or None when validating an explicit
             path outside any project.
         state: Application state.
@@ -238,15 +259,21 @@ def run_validate(
         else None
     )
 
+    used_params: set[str] = set()
     for file_path, kind in files_to_check:
-        file_issues = validate_file(file_path, project_root=project_root)
+        check = check_file(file_path, project_root=project_root, params=params)
+        used_params |= check.used
+        file_issues = check.issues
         if looms is not None and project_root is not None and kind == "weave":
             file_issues = _loom_supplied_column_sets(file_issues, file_path, project_root, looms)
         all_issues.extend(file_issues)
-        # Plan-time checks need a clean load, so they run only for weaves and
-        # looms that passed.
-        if not file_issues and kind in ("weave", "loom"):
-            all_issues.extend(check_resolved(file_path, project_root=project_root))
+        # Plan-time checks need a load with no errors, so they run only for
+        # weaves and looms that loaded, with the values they loaded with.
+        loaded = check.values is not None and not any(i.severity == "error" for i in file_issues)
+        if loaded and kind in ("weave", "loom"):
+            all_issues.extend(
+                check_resolved(file_path, project_root=project_root, params=check.values)
+            )
 
     # Orphan detection only in full-project mode (no target arg)
     if project_root is not None and target_path is None:
@@ -267,8 +294,11 @@ def run_validate(
                     candidates.append(rel)
         all_issues.extend(find_orphans(parsed, candidates))
 
+    if params:
+        all_issues.extend(_unused_params(set(params) - used_params, target_path, project_root))
+
     result = ValidationResult(
-        issues=dedupe_issues(all_issues),
+        issues=dedupe_issues(mask_values(all_issues, params or {})),
         files_checked=len(files_to_check),
     )
 

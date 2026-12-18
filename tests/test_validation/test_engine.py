@@ -109,7 +109,7 @@ def test_missing_declared_param_is_warning(tmp_path: Path) -> None:
         tmp_path,
         "param.thread",
         'config_version: "2.0"\n'
-        "params: {run_date: {type: string}}\n"
+        "params: {run_date: {name: run_date, type: string}}\n"
         "sources:\n"
         '  main: {type: delta, alias: "silver.${param.run_date}"}\n'
         "target: {alias: silver.p}\n",

@@ -11,6 +11,7 @@ from weevr_cli.ignore import (
 )
 from weevr_cli.listing.dag import DagError, build_weave_plans, render_dag, render_dag_json
 from weevr_cli.listing.graph import build_dependency_graph
+from weevr_cli.listing.params import build_param_rows, render_params, render_params_json
 from weevr_cli.listing.table import render_table, render_table_json
 from weevr_cli.listing.tree import render_tree, render_tree_json
 from weevr_cli.output import print_error, print_json
@@ -22,7 +23,7 @@ def run_list(*, format: str, project_root: Path, state: AppState) -> None:
     """Execute the list command.
 
     Args:
-        format: Output format — "tree", "table", or "dag".
+        format: Output format — "tree", "table", "dag", or "params".
         project_root: The project root (the folder holding weevr.yaml).
         state: Application state.
 
@@ -67,9 +68,17 @@ def run_list(*, format: str, project_root: Path, state: AppState) -> None:
             print_json(render_dag_json(plans))
         else:
             render_dag(plans, state.console)
+    elif format == "params":
+        silence_weevr_logging()
+        documents = [(node.path, node.file_type) for node in graph.nodes.values()]
+        rows = build_param_rows(project_root, documents)
+        if state.json_mode:
+            print_json(render_params_json(rows))
+        else:
+            render_params(rows, state.console)
     else:
         print_error(
-            f"Unknown format: {format}. Valid options are 'tree', 'table', or 'dag'.",
+            f"Unknown format: {format}. Valid options are 'tree', 'table', 'dag', or 'params'.",
             "invalid_format",
             json_mode=state.json_mode,
             console=state.console,

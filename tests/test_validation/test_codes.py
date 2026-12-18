@@ -11,7 +11,7 @@ from weevr_cli.validation.codes import CLI_CODES, cli_issue
 
 
 def test_cli_codes_are_well_formed_and_unique() -> None:
-    assert set(CLI_CODES) == {"CLI101", "CLI102", "CLI103"}
+    assert set(CLI_CODES) == {"CLI101", "CLI102", "CLI103", "CLI104"}
     for code, entry in CLI_CODES.items():
         assert re.fullmatch(r"CLI\d{3}", code)
         assert entry.code == code

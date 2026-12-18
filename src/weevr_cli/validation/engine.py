@@ -4,14 +4,24 @@ from __future__ import annotations
 
 import logging
 import re
+from dataclasses import dataclass, field
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
+from typing import Any
 
 from weevr.config import load_config
 from weevr.diagnostics import Diagnostic
 from weevr.errors import WeevError
 
 from weevr_cli.validation.codes import cli_issue
+from weevr_cli.validation.failures import LOAD_FAILURES as LOAD_FAILURES
+from weevr_cli.validation.params import (
+    MISSING_VALUE_CODES,
+    MissingValues,
+    manifest_for,
+    param_names,
+    parsed_yaml,
+)
 from weevr_cli.validation.results import Severity, ValidationIssue
 
 # There is no Fabric runtime on a workstation or CI runner, so ${fabric.x}
@@ -35,12 +45,6 @@ _REFERENCE_CODES = frozenset({"C301", "C303", "C304"})
 _NO_PROJECT_HINT = (
     "Run from inside a weevr project (a folder with weevr.yaml) so references resolve."
 )
-
-# weevr-core raises WeevError for config problems, but some malformed input
-# escapes as a plain exception: a file that is not UTF-8 (UnicodeDecodeError,
-# a ValueError), or a non-string ref such as ``ref: 7`` (TypeError from
-# pathlib). Treat these as a problem with the file rather than a crash.
-LOAD_FAILURES: tuple[type[Exception], ...] = (WeevError, OSError, TypeError, ValueError)
 
 
 def silence_weevr_logging() -> None:
@@ -130,28 +134,109 @@ def _issues_from_exception(
     return [cli_issue("CLI103", exc.message, fallback)]
 
 
-def validate_file(path: Path, *, project_root: Path | None = None) -> list[ValidationIssue]:
-    """Validate one weevr file by loading it through weevr-core.
+@dataclass
+class FileCheck:
+    """The outcome of checking one file.
+
+    Attributes:
+        issues: The problems found.
+        values: The runtime params the file loaded with: ``--param`` values it
+            uses plus placeholders for params with no value. ``None`` when the
+            file didn't load.
+        used: The names in ``params`` the file declares or uses.
+    """
+
+    issues: list[ValidationIssue]
+    values: dict[str, Any] | None
+    used: set[str] = field(default_factory=set)
+
+
+def _load(path: Path, project_root: Path | None, values: dict[str, Any]) -> None:
+    load_config(
+        path,
+        runtime_params=values or None,
+        project_root=project_root,
+        fabric_context=FABRIC_PLACEHOLDERS,
+    )
+
+
+def check_file(
+    path: Path, *, project_root: Path | None = None, params: dict[str, Any] | None = None
+) -> FileCheck:
+    """Check one weevr file by loading it through weevr-core.
 
     A weave or loom load also validates every child it references, so errors
-    in a child come back attributed to the child's file.
+    in a child come back attributed to the child's file. When the load fails
+    only because params have no value, each such param is reported once and
+    the file is loaded again with placeholders, so the rest of it is checked.
 
     Args:
         path: The ``.thread``, ``.weave``, ``.loom``, or ``.warp`` file.
-        project_root: The ``.weevr`` project directory. References resolve
-            against it; without one they resolve against the file's directory.
+        project_root: The project root. References resolve against it;
+            without one they resolve against the file's directory.
+        params: Param values given for the run; each goes to the load only
+            if the file names it.
 
     Returns:
-        The issues found; empty when the file loads cleanly.
+        The issues found, the values the file loaded with, and which given
+        params it used.
     """
-    try:
-        load_config(path, project_root=project_root, fabric_context=FABRIC_PLACEHOLDERS)
-    except WeevError as exc:
-        return _issues_from_exception(exc, path, project_root)
-    except LOAD_FAILURES as exc:
-        message = f"Cannot load file: {type(exc).__name__}: {exc}"
-        return [cli_issue("CLI103", message, display_path(path, project_root))]
-    return []
+    with parsed_yaml():
+        return _check_file(path, project_root, params)
+
+
+def _check_file(path: Path, project_root: Path | None, params: dict[str, Any] | None) -> FileCheck:
+    manifest = None
+    used: set[str] = set()
+    routed: dict[str, Any] = {}
+    if params:
+        # A value goes only to files that name it: weevr-core warns about a
+        # runtime param a load doesn't use.
+        manifest = manifest_for(path, project_root)
+        named = set(params) & param_names(path, manifest)
+        routed = {name: params[name] for name in named}
+        # Without a manifest there's no telling which names the file uses,
+        # and its load error is reported anyway: count them all as used, so
+        # none is called unused because of it.
+        used = named if manifest is not None else set(params)
+    missing = MissingValues(values=routed)
+    fallback = display_path(path, project_root)
+    while True:
+        try:
+            _load(path, project_root, missing.values)
+        except WeevError as exc:
+            failure = list(exc.diagnostics)
+            retryable = bool(failure) and all(d.code in MISSING_VALUE_CODES for d in failure)
+            if retryable and manifest is None:
+                manifest = manifest_for(path, project_root)
+            if not retryable or manifest is None or not missing.fill(failure, manifest):
+                return FileCheck(
+                    _missing_issues(missing, fallback, project_root)
+                    + _issues_from_exception(exc, path, project_root),
+                    None,
+                    used,
+                )
+        except LOAD_FAILURES as exc:
+            message = f"Cannot load file: {type(exc).__name__}: {exc}"
+            return FileCheck([cli_issue("CLI103", message, fallback)], None, used)
+        else:
+            return FileCheck(_missing_issues(missing, fallback, project_root), missing.values, used)
+
+
+def _missing_issues(
+    missing: MissingValues, fallback: str, project_root: Path | None
+) -> list[ValidationIssue]:
+    return [
+        issue_from_diagnostic(d, fallback=fallback, project_root=project_root)
+        for d in missing.diagnostics
+    ]
+
+
+def validate_file(
+    path: Path, *, project_root: Path | None = None, params: dict[str, Any] | None = None
+) -> list[ValidationIssue]:
+    """Validate one weevr file and return its issues (see :func:`check_file`)."""
+    return check_file(path, project_root=project_root, params=params).issues
 
 
 # weevr-core reports a rename step whose column set no visible scope defines
