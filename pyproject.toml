@@ -92,6 +92,10 @@ reportMissingImports = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+# weevr-core 3.0 removes these LoadedConfig accessors; reading one is a bug.
+filterwarnings = [
+    "error:LoadedConfig\\..* is deprecated and will be removed in weevr 3\\.0:DeprecationWarning",
+]
 
 [tool.uv]
 default-groups = ["dev"]
