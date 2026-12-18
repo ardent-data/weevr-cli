@@ -1490,3 +1490,106 @@ def test_unused_param_on_an_explicit_file_names_that_file(
 def test_deploy_has_no_param_option() -> None:
     result = runner.invoke(app, ["deploy", "--help"])
     assert "--param " not in result.output
+
+
+def _issue_keys(result_output: str) -> set[tuple[str, str, str]]:
+    issues = json.loads(result_output)["issues"]
+    return {(i["severity"], i["code"], i["file"]) for i in issues}
+
+
+@pytest.mark.parametrize(
+    ("alias", "code"),
+    [
+        ("silver.${x}", "P111"),
+        ("silver.${foo.x}", "P112"),
+        ("abfss://${fabric.workspce_id}@x/Tables/t", "P112"),
+    ],
+)
+def test_reference_namespace_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, alias: str, code: str
+) -> None:
+    project = _make_project(
+        tmp_path,
+        {
+            "t.thread": 'config_version: "2.0"\n'
+            f'sources: {{main: {{type: delta, alias: "{alias}"}}}}\n'
+            "target: {alias: silver.t}\n"
+        },
+    )
+    monkeypatch.chdir(project)
+    data = _json_validate(["t.thread"])
+    assert [(i["severity"], i["code"], i["file"]) for i in data["issues"]] == [
+        ("error", code, "t.thread")
+    ]
+    assert data["issues"][0]["line"] == 3
+
+
+def test_fabric_reference_draws_no_unresolved_warning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(
+        tmp_path,
+        {
+            "t.thread": 'config_version: "2.0"\n'
+            "sources: {main: {type: delta, alias: silver.raw}}\n"
+            'target: {path: "abfss://${fabric.workspace_id}@x/Tables/t"}\n'
+        },
+    )
+    monkeypatch.chdir(project)
+    assert _json_validate(["t.thread"])["issues"] == []
+
+
+def test_strict_params_makes_undeclared_param_an_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(
+        tmp_path,
+        {
+            "s/tpl.thread": _TEMPLATE_THREAD,
+            "w.weave": 'config_version: "2.0"\nthreads:\n'
+            "  - ref: s/tpl.thread\n    params: {src: one}\n",
+        },
+    )
+    with (project / "weevr.yaml").open("a", encoding="utf-8") as f:
+        f.write("strict_params: true\n")
+    monkeypatch.chdir(project)
+    result = runner.invoke(app, ["--json", "validate", "w.weave"])
+    assert ("error", "P120", "s/tpl.thread") in _issue_keys(result.output)
+    assert result.exit_code == 1
+
+
+def test_renamed_project_default_is_reported_with_line_and_hint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(tmp_path, {"t.thread": _THREAD})
+    with (project / "weevr.yaml").open("a", encoding="utf-8") as f:
+        f.write("defaults:\n  audit_columns:\n    loaded_at: current_timestamp()\n")
+    monkeypatch.chdir(project)
+    result = runner.invoke(app, ["--json", "validate"])
+    c112 = [i for i in json.loads(result.output)["issues"] if i["code"] == "C112"]
+    assert [(i["severity"], i["file"]) for i in c112] == [("error", "weevr.yaml")]
+    assert c112[0]["line"] is not None
+    assert c112[0]["hint"]
+
+
+def test_chained_thread_repeating_audit_columns_is_warned_on_its_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(
+        tmp_path,
+        {
+            "s/a.thread": 'config_version: "2.0"\n'
+            "sources: {main: {type: delta, alias: bronze.raw}}\n"
+            "target: {alias: silver.a}\n",
+            "s/b.thread": 'config_version: "2.0"\n'
+            "sources: {main: {type: delta, alias: silver.a}}\n"
+            "target: {alias: silver.b}\n",
+            "w.weave": 'config_version: "2.0"\nthreads:\n'
+            "  - ref: s/a.thread\n  - ref: s/b.thread\n",
+        },
+    )
+    with (project / "weevr.yaml").open("a", encoding="utf-8") as f:
+        f.write("defaults:\n  target:\n    audit_columns:\n      loaded_at: current_timestamp()\n")
+    monkeypatch.chdir(project)
+    result = runner.invoke(app, ["--json", "validate", "w.weave"])
+    assert ("warning", "R150", "s/b.thread") in _issue_keys(result.output)
