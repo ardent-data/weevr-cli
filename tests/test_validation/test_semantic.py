@@ -10,6 +10,7 @@ from weevr.result import LoadedConfig, PlanIssue
 
 from tests.helpers import write_doc, write_weevr_yaml
 from weevr_cli.validation.engine import validate_file
+from weevr_cli.validation.results import ValidationIssue
 from weevr_cli.validation.semantic import check_resolved
 
 
@@ -33,6 +34,12 @@ def _weave(*refs: str, extra: str = "") -> str:
     lines = "".join(f"  - ref: {r}\n" for r in refs)
     return f'config_version: "2.0"\nthreads:\n{lines}{extra}'
 
+
+_INCLUSIVE_APPEND = (
+    "load: {mode: incremental_watermark, watermark_column: ts, watermark_type: timestamp,"
+    " watermark_inclusive: true}\n"
+    "write: {mode: append}\n"
+)
 
 _WATERMARK_OVERWRITE = (
     "load: {mode: incremental_watermark, watermark_column: ts, watermark_type: timestamp}\n"
@@ -84,7 +91,7 @@ def test_thread_scoped_execution_is_warning(tmp_path: Path) -> None:
     _write(tmp_path, "s/a.thread", _thread("silver.raw", "silver.a", "execution: {trace: true}\n"))
     path = _write(tmp_path, "w.weave", _weave("s/a.thread"))
     issues = check_resolved(path, project_root=tmp_path)
-    assert [(i.severity, i.code, i.file) for i in issues] == [("warning", "C491", "w.weave")]
+    assert [(i.severity, i.code, i.file) for i in issues] == [("warning", "C491", "s/a.thread")]
 
 
 def test_same_target_writers_without_order_is_error(tmp_path: Path) -> None:
@@ -164,3 +171,80 @@ def test_plan_issue_on_the_weave_file_keeps_its_position(
     _with_plan_issues(monkeypatch, [PlanIssue("w", "cycle", None, cycle)])
     [issue] = check_resolved(path, project_root=tmp_path)
     assert (issue.file, issue.line, issue.location) == ("w.weave", 3, "threads")
+
+
+def _codes(issues: list[ValidationIssue]) -> list[tuple[str, str | None, str]]:
+    return [(i.severity, i.code, i.file) for i in issues]
+
+
+def test_thread_load_warning_is_reported_once_on_thread_file(tmp_path: Path) -> None:
+    _write(tmp_path, "s/inc.thread", _thread("silver.raw", "silver.inc", _INCLUSIVE_APPEND))
+    path = _write(tmp_path, "w.weave", _weave("s/inc.thread"))
+    issues = check_resolved(path, project_root=tmp_path)
+    assert _codes(issues) == [("warning", "C484", "s/inc.thread")]
+
+
+def test_aliased_thread_load_warning_is_on_thread_file(tmp_path: Path) -> None:
+    _write(tmp_path, "s/inc.thread", _thread("silver.raw", "silver.inc", _INCLUSIVE_APPEND))
+    path = _write(
+        tmp_path,
+        "w.weave",
+        'config_version: "2.0"\nthreads:\n  - ref: s/inc.thread\n    as: renamed\n',
+    )
+    issues = check_resolved(path, project_root=tmp_path)
+    assert _codes(issues) == [("warning", "C484", "s/inc.thread")]
+
+
+def test_inline_thread_load_warning_stays_on_weave_file(tmp_path: Path) -> None:
+    inline = (
+        "  - name: inc\n"
+        '    config_version: "2.0"\n'
+        "    sources: {main: {type: delta, alias: silver.raw}}\n"
+        "    target: {alias: silver.inc}\n"
+        "    load: {mode: incremental_watermark, watermark_column: ts, watermark_type: timestamp,"
+        " watermark_inclusive: true}\n"
+        "    write: {mode: append}\n"
+    )
+    path = _write(tmp_path, "w.weave", 'config_version: "2.0"\nthreads:\n' + inline)
+    issues = check_resolved(path, project_root=tmp_path)
+    assert _codes(issues) == [("warning", "C484", "w.weave")]
+
+
+def test_loom_load_warning_names_the_thread_file(tmp_path: Path) -> None:
+    _write(tmp_path, "s/inc.thread", _thread("silver.raw", "silver.inc", _INCLUSIVE_APPEND))
+    _write(tmp_path, "w/one.weave", _weave("s/inc.thread"))
+    _write(tmp_path, "w/two.weave", _weave("s/inc.thread"))
+    path = _write(
+        tmp_path,
+        "daily.loom",
+        'config_version: "2.0"\nweaves:\n  - ref: w/one.weave\n  - ref: w/two.weave\n',
+    )
+    issues = check_resolved(path, project_root=tmp_path)
+    assert set(_codes(issues)) == {("warning", "C484", "s/inc.thread")}
+
+
+def test_ambiguous_thread_name_keeps_warning_on_loaded_file(tmp_path: Path) -> None:
+    _write(tmp_path, "a/inc.thread", _thread("silver.raw", "silver.one", _INCLUSIVE_APPEND))
+    _write(tmp_path, "b/inc.thread", _thread("silver.raw", "silver.two"))
+    _write(tmp_path, "w/one.weave", _weave("a/inc.thread"))
+    _write(tmp_path, "w/two.weave", _weave("b/inc.thread"))
+    path = _write(
+        tmp_path,
+        "daily.loom",
+        'config_version: "2.0"\nweaves:\n  - ref: w/one.weave\n  - ref: w/two.weave\n',
+    )
+    issues = check_resolved(path, project_root=tmp_path)
+    assert _codes(issues) == [("warning", "C484", "daily.loom")]
+
+
+def test_load_warning_that_names_a_file_keeps_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A warning weevr-core already locates is reported where it says."""
+    _write(tmp_path, "s/a.thread", _thread("silver.raw", "silver.a"))
+    other = _write(tmp_path, "s/other.thread", _thread("silver.raw", "silver.o"))
+    path = _write(tmp_path, "w.weave", _weave("s/a.thread"))
+    located = make_diagnostic("C484", "inclusive append", node="a").located(str(other))
+    monkeypatch.setattr(LoadedConfig, "diagnostics", property(lambda self: (located,)))
+    issues = check_resolved(path, project_root=tmp_path)
+    assert _codes(issues) == [("warning", "C484", "s/other.thread")]

@@ -1,5 +1,13 @@
 # Release Notes
 
+## 3.0.0-alpha.3 (pre-release)
+
+- **Load warnings land on the file that holds the thread.** `validate` reports a warning
+  about one thread, such as `C484` (inclusive watermark with `write.mode: append`) or
+  `C491` (thread-level `execution:`), once, on that thread's file. Before, `C484` also
+  appeared on each weave that references the thread, and `C491` appeared only on the
+  weave. A thread defined inline in a weave keeps its warnings on the weave file.
+
 ## 3.0.0-alpha.2 (pre-release)
 
 weevr 2.0 projects, from the project root to new files.
