@@ -20,6 +20,7 @@ from weevr_cli.validation.params import (
     MissingValues,
     manifest_for,
     param_names,
+    parsed_yaml,
 )
 from weevr_cli.validation.results import Severity, ValidationIssue
 
@@ -180,6 +181,11 @@ def check_file(
         The issues found, the values the file loaded with, and which given
         params it used.
     """
+    with parsed_yaml():
+        return _check_file(path, project_root, params)
+
+
+def _check_file(path: Path, project_root: Path | None, params: dict[str, Any] | None) -> FileCheck:
     manifest = None
     used: set[str] = set()
     routed: dict[str, Any] = {}

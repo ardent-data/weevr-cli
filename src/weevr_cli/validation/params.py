@@ -12,6 +12,9 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -60,41 +63,73 @@ def placeholder(type_: str | None, name: str) -> Any:
     return f"<param.{name}>"
 
 
+def _tokens(pointer: str) -> list[str]:
+    """Split a JSON pointer into its reference tokens (RFC 6901)."""
+    if not pointer:
+        return []
+    return [t.replace("~1", "/").replace("~0", "~") for t in pointer.split("/")[1:]]
+
+
 def _node_at(root: yaml.Node | None, pointer: str) -> tuple[yaml.Node, yaml.Node] | None:
     """Find the node a JSON pointer names, with the node to report its position from.
 
     For a mapping entry that is the key, so the position is the start of the
     line the entry is on; for a sequence item it is the item itself.
     """
-    node = root
-    marker = root
-    if node is None:
+    if root is None:
         return None
-    for token in pointer.lstrip("/").split("/") if pointer.strip("/") else []:
-        token = token.replace("~1", "/").replace("~0", "~")
+    node = marker = root
+    for token in _tokens(pointer):
         if isinstance(node, yaml.MappingNode):
-            for key, value in node.value:
-                if isinstance(key, yaml.ScalarNode) and key.value == token:
-                    node, marker = value, key
-                    break
-            else:
+            entry = next(
+                (
+                    (key, value)
+                    for key, value in node.value
+                    if isinstance(key, yaml.ScalarNode) and key.value == token
+                ),
+                None,
+            )
+            if entry is None:
                 return None
+            marker, node = entry
         elif isinstance(node, yaml.SequenceNode):
             if not token.isdigit() or int(token) >= len(node.value):
                 return None
             node = marker = node.value[int(token)]
         else:
             return None
-    if node is None or marker is None:
-        return None
     return node, marker
 
 
-def _compose(file: Path) -> yaml.Node | None:
+# Files parsed during one check_file call (see parsed_yaml); None outside one.
+_PARSED: ContextVar[dict[Path, yaml.Node | None] | None] = ContextVar("_PARSED", default=None)
+
+
+@contextmanager
+def parsed_yaml() -> Iterator[None]:
+    """Parse each file at most once inside the block.
+
+    The parsed files are dropped when the block exits, so nothing is held
+    between checks and no file can be stale.
+    """
+    token = _PARSED.set({})
     try:
-        return yaml.compose(file.read_text(encoding="utf-8"))
+        yield
+    finally:
+        _PARSED.reset(token)
+
+
+def _compose(file: Path) -> yaml.Node | None:
+    cache = _PARSED.get()
+    if cache is not None and file in cache:
+        return cache[file]
+    try:
+        root = yaml.compose(file.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, yaml.YAMLError):
-        return None
+        root = None
+    if cache is not None:
+        cache[file] = root
+    return root
 
 
 def pointer_position(file: Path, pointer: str) -> tuple[int, int] | None:

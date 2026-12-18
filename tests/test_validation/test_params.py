@@ -214,3 +214,55 @@ def test_manifest_bug_is_not_swallowed(tmp_path: Path, monkeypatch: pytest.Monke
     monkeypatch.setattr(params, "param_manifest", broken)
     with pytest.raises(KeyError):
         params.manifest_for(path, root)
+
+
+@pytest.mark.parametrize(
+    ("pointer", "tokens"),
+    [
+        ("", []),
+        ("/", [""]),
+        ("/params/run", ["params", "run"]),
+        ("/a~1b/c~0d", ["a/b", "c~d"]),
+        ("/x~01", ["x~1"]),
+    ],
+)
+def test_pointer_tokens(pointer: str, tokens: list[str]) -> None:
+    assert params._tokens(pointer) == tokens
+
+
+def test_pointer_position_with_escaped_keys(tmp_path: Path) -> None:
+    path = tmp_path / "f.yaml"
+    path.write_text("top:\n  a/b: 1\n  c~d:\n    - x\n    - y\n", encoding="utf-8")
+    assert pointer_position(path, "/top/a~1b") == (2, 3)
+    assert pointer_position(path, "/top/c~0d/1") == (5, 7)
+    assert pointer_position(path, "/top/c~0d/x") is None
+    assert pointer_position(path, "/top/c~0d/2") is None
+    assert pointer_position(path, "") == (1, 1)
+
+
+def test_each_file_is_parsed_once_per_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _project(tmp_path, _required("region") + _required("batch", "int"))
+    path = write_doc(root / "t.thread", _TEMPLATE)
+    parsed: list[str] = []
+    real = params.yaml.compose
+
+    def counting(text: str) -> object:
+        parsed.append(text)
+        return real(text)
+
+    monkeypatch.setattr(params.yaml, "compose", counting)
+    check = check_file(path, project_root=root, params={"region": "eu-west"})
+    assert [i.code for i in check.issues].count("P101") == 1
+    assert len(parsed) == len(set(parsed))
+    parsed.clear()
+    check_file(path, project_root=root)
+    assert len(parsed) == len(set(parsed))
+
+
+def test_cache_is_dropped_after_the_check(tmp_path: Path) -> None:
+    root = _project(tmp_path, _required("region"))
+    path = write_doc(root / "t.thread", _TEMPLATE)
+    check_file(path, project_root=root)
+    assert params._PARSED.get() is None
