@@ -10,6 +10,7 @@ from weevr.result import LoadedConfig, PlanIssue
 
 from tests.helpers import write_doc, write_weevr_yaml
 from weevr_cli.validation.engine import validate_file
+from weevr_cli.validation.results import ValidationIssue
 from weevr_cli.validation.semantic import check_resolved
 
 
@@ -172,13 +173,24 @@ def test_plan_issue_on_the_weave_file_keeps_its_position(
     assert (issue.file, issue.line, issue.location) == ("w.weave", 3, "threads")
 
 
-def _codes(issues: list) -> list[tuple[str, str, str]]:  # type: ignore[type-arg]
+def _codes(issues: list[ValidationIssue]) -> list[tuple[str, str | None, str]]:
     return [(i.severity, i.code, i.file) for i in issues]
 
 
 def test_thread_load_warning_is_reported_once_on_thread_file(tmp_path: Path) -> None:
     _write(tmp_path, "s/inc.thread", _thread("silver.raw", "silver.inc", _INCLUSIVE_APPEND))
     path = _write(tmp_path, "w.weave", _weave("s/inc.thread"))
+    issues = check_resolved(path, project_root=tmp_path)
+    assert _codes(issues) == [("warning", "C484", "s/inc.thread")]
+
+
+def test_aliased_thread_load_warning_is_on_thread_file(tmp_path: Path) -> None:
+    _write(tmp_path, "s/inc.thread", _thread("silver.raw", "silver.inc", _INCLUSIVE_APPEND))
+    path = _write(
+        tmp_path,
+        "w.weave",
+        'config_version: "2.0"\nthreads:\n  - ref: s/inc.thread\n    as: renamed\n',
+    )
     issues = check_resolved(path, project_root=tmp_path)
     assert _codes(issues) == [("warning", "C484", "s/inc.thread")]
 
@@ -208,7 +220,7 @@ def test_loom_load_warning_names_the_thread_file(tmp_path: Path) -> None:
         'config_version: "2.0"\nweaves:\n  - ref: w/one.weave\n  - ref: w/two.weave\n',
     )
     issues = check_resolved(path, project_root=tmp_path)
-    assert {(s, c, f) for s, c, f in _codes(issues)} == {("warning", "C484", "s/inc.thread")}
+    assert set(_codes(issues)) == {("warning", "C484", "s/inc.thread")}
 
 
 def test_ambiguous_thread_name_keeps_warning_on_loaded_file(tmp_path: Path) -> None:

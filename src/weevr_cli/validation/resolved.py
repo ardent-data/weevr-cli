@@ -62,11 +62,12 @@ def weave_files(loaded: LoadedConfig, *, project_root: Path | None) -> dict[str,
     return files
 
 
-def own_weave_files(loaded: LoadedConfig, *, project_root: Path | None) -> dict[str, str]:
+def own_weave_files(loaded: LoadedConfig, *, project_root: Path) -> dict[str, str]:
     """A loom's weaves that are written in a file of their own, by weave name.
 
     Weaves defined inline in the loom are left out, as is everything for a
-    weave or thread config.
+    weave or thread config. Needs the project root: an inline weave is told
+    apart by sharing the loom's project-relative path.
     """
     document = loaded.document
     if document.kind != "loom":
