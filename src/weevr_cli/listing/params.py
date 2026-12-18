@@ -146,18 +146,21 @@ def render_params(rows: list[ParamRow], console: Console) -> None:
 
 
 def render_params_json(rows: list[ParamRow]) -> dict[str, Any]:
-    """Build the JSON form of the params view."""
-    return {
-        "executables": [
-            {
-                "name": row.name,
-                "kind": row.kind,
-                "file": row.file,
-                "params": row.params,
-                "invoker_required": row.invoker_required,
-                "undeclared_used": row.undeclared_used,
-                "error": row.error,
-            }
-            for row in rows
-        ]
-    }
+    """Build the JSON form of the params view.
+
+    ``error`` appears only on executables whose params couldn't be read.
+    """
+    executables: list[dict[str, Any]] = []
+    for row in rows:
+        entry: dict[str, Any] = {
+            "name": row.name,
+            "kind": row.kind,
+            "file": row.file,
+            "params": row.params,
+            "invoker_required": row.invoker_required,
+            "undeclared_used": row.undeclared_used,
+        }
+        if row.error is not None:
+            entry["error"] = row.error
+        executables.append(entry)
+    return {"executables": executables}

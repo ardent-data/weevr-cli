@@ -66,7 +66,6 @@ def test_list_params_json(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
         "params",
         "invoker_required",
         "undeclared_used",
-        "error",
     }
     env = next(p for p in thread["params"] if p["name"] == "env")
     assert set(env) == {
@@ -84,7 +83,7 @@ def test_list_params_json(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
         "project",
         "weevr.yaml",
     )
-    assert thread["error"] is None
+    assert "error" not in thread
 
 
 def test_list_params_text(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
