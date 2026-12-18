@@ -81,26 +81,25 @@ def _convert(draft: Draft, names: set[str]) -> None:
     kept = len(block.value) - len(moved)
     indent = block.value[0][0].start_mark.column
     lines = draft.text.lines
-    params = draft.parsed.root_entry("params")
+    params = draft.parsed.root_value("params")
+    assert params is None or isinstance(params, yaml.MappingNode)  # checked by defaults_keys
+    if params is None:
+        name_at, at = indent, 2 * indent
+    else:
+        name_at = params.value[0][0].start_mark.column
+        at = name_at + indent
     try:
+        carried = [draft.edits.carry(draft.text, key.start_mark.line) for key, _ in moved]
+        bodies: list[str] = []
+        for (key, value), body in zip(moved, carried, strict=True):
+            bodies += _spec(draft, body, key, value, name_at, at)
         if params is None:
-            bodies = ["params:"]
-            for key, value in moved:
-                bodies += _spec(draft, key, value, indent, 2 * indent)
-            if kept:
-                bodies.append("")
-            draft.edits.insert_before(header.start_mark.line, bodies)
+            # A blank line separates the new block from the defaults: that stay.
+            spacer = [""] if kept else []
+            draft.edits.insert_before(header.start_mark.line, ["params:", *bodies, *spacer])
         else:
-            mapping = params[1]
-            assert isinstance(mapping, yaml.MappingNode)
-            own = mapping.value[0][0].start_mark.column
-            last = _last_content_line(draft, mapping)
-            bodies = []
-            for key, value in moved:
-                bodies += _spec(draft, key, value, own, own + indent)
+            last = draft.last_content_line(params)
             draft.edits.insert_after(last, bodies, eol=lines[last].eol or "\n")
-        for key, _ in moved:
-            draft.edits.delete(key.start_mark.line)
         if not kept:
             draft.edits.delete(header.start_mark.line)
     except ValueError:
@@ -121,8 +120,10 @@ def _convert(draft: Draft, names: set[str]) -> None:
     draft.rules.add(8)
 
 
-def _spec(draft: Draft, key: yaml.ScalarNode, value: yaml.Node, name_at: int, at: int) -> list[str]:
-    body = draft.text.lines[key.start_mark.line].body
+def _spec(
+    draft: Draft, body: str, key: yaml.ScalarNode, value: yaml.Node, name_at: int, at: int
+) -> list[str]:
+    """The four lines of a param spec; ``body`` is the key's line as rewritten so far."""
     default = body[value.start_mark.column :]
     if isinstance(value, yaml.ScalarNode) and value.tag == _TIMESTAMP:
         # v1 substituted the date's text; quoted, it stays that text.
@@ -145,23 +146,3 @@ def _type(value: yaml.Node) -> str:
 def _value_text(draft: Draft, value: yaml.Node) -> str:
     body = draft.text.lines[value.start_mark.line].body
     return body[value.start_mark.column : value.end_mark.column]
-
-
-def _last_content_line(draft: Draft, mapping: yaml.MappingNode) -> int:
-    """The last line holding content of a block mapping (comments and blanks after it excluded)."""
-    last = mapping.start_mark.line
-    stack: list[yaml.Node] = [mapping]
-    while stack:
-        node = stack.pop()
-        if isinstance(node, yaml.MappingNode):
-            for key, value in node.value:
-                stack.extend((key, value))
-        elif isinstance(node, yaml.SequenceNode):
-            stack.extend(node.value)
-        if isinstance(node, yaml.ScalarNode) or getattr(node, "flow_style", False):
-            end = node.end_mark
-            line = end.line - 1 if end.column == 0 and end.line > node.start_mark.line else end.line
-            last = max(last, line)
-    while last > mapping.start_mark.line and not draft.text.lines[last].body.strip():
-        last -= 1
-    return last

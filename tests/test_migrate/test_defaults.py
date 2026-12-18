@@ -226,3 +226,13 @@ def test_a_nearer_unconvertible_key_shadows_a_farther_one() -> None:
     assert context.converted == {}
     thread = migrate_document("x.thread", files["x.thread"], context)
     assert [r.rule for r in thread.rewrites] == [10]
+
+
+def test_a_converted_value_keeps_its_rewritten_reference() -> None:
+    body = 'defaults:\n  path: "${root}/x"\n  root: r\nalias: ${path}\n'
+    assert _out(body) == (
+        "params:\n"
+        + _spec("path", "string", '"${param.root}/x"')
+        + _spec("root", "string", "r")
+        + "alias: ${param.path}\n"
+    )

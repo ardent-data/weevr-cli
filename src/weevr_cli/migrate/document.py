@@ -119,6 +119,31 @@ class Draft:
         """Record why the document has to stay as it is."""
         self.problems.append(Problem(reason, node.start_mark.line + 1 if node else None))
 
+    def last_content_line(self, mapping: yaml.MappingNode) -> int:
+        """The last line holding content of a block mapping.
+
+        Comment and blank lines after its last value don't count, so a block
+        extended there stays above them.
+        """
+        last = mapping.start_mark.line
+        stack: list[yaml.Node] = [mapping]
+        while stack:
+            node = stack.pop()
+            if isinstance(node, yaml.MappingNode):
+                for key, value in node.value:
+                    stack.extend((key, value))
+            elif isinstance(node, yaml.SequenceNode):
+                stack.extend(node.value)
+            if isinstance(node, yaml.ScalarNode) or getattr(node, "flow_style", False):
+                end = node.end_mark
+                line = end.line
+                if end.column == 0 and end.line > node.start_mark.line:
+                    line -= 1
+                last = max(last, line)
+        while last > mapping.start_mark.line and not self.text.lines[last].body.strip():
+            last -= 1
+        return last
+
     def replace_value(self, node: yaml.Node, new: str) -> bool:
         """Replace a one-line scalar's text in place; False (and a problem) otherwise."""
         return self.replace_spans([(node, new)])
@@ -158,7 +183,7 @@ def migrate_document(path: str, raw: str, context: ProjectContext | None = None)
     Returns:
         The result; the caller writes ``output`` when the status is ``migrated``.
     """
-    from weevr_cli.migrate import defaults, envelope, looms, references
+    from weevr_cli.migrate import blocks, defaults, envelope, looms, references
 
     text = Text.parse(raw)
     parsed = Parsed.of(text)
@@ -187,8 +212,10 @@ def migrate_document(path: str, raw: str, context: ProjectContext | None = None)
     draft = Draft(path, kind, text, parsed, context or ProjectContext())
     envelope.apply(draft)
     looms.apply(draft)
-    defaults.apply(draft)
+    # Rules that move lines run after the in-place rewrites and carry them along.
     references.apply(draft)
+    defaults.apply(draft)
+    blocks.apply(draft)
     if draft.problems:
         return left_as_v1(path, draft.problems)
     output = draft.edits.apply(text)

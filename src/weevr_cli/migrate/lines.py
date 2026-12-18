@@ -98,6 +98,32 @@ class Edits:
         """Insert lines after line ``index``; they take ``eol``, or LF."""
         self._after.setdefault(index, []).extend((body, eol) for body in bodies)
 
+    def current(self, text: Text, index: int) -> str:
+        """Line ``index``'s text with any replacement already made."""
+        return self._replace.get(index, text.lines[index].body)
+
+    def carry(self, text: Text, index: int) -> str:
+        """Remove line ``index`` to move it elsewhere; returns its current text.
+
+        A replacement made earlier travels with the returned text, so a rule
+        that moves lines composes with one that rewrote them in place.
+        """
+        if index in self._delete:
+            raise ValueError(f"Two edits change line {index + 1}")
+        body = self.current(text, index)
+        self._replace.pop(index, None)
+        self._delete.add(index)
+        return body
+
+    def update(self, index: int, body: str) -> None:
+        """Replace line ``index``'s text again, building on an earlier replacement.
+
+        The caller derives ``body`` from :meth:`current`, so no edit is lost.
+        """
+        if index in self._delete:
+            raise ValueError(f"Two edits change line {index + 1}")
+        self._replace[index] = body
+
     def __bool__(self) -> bool:
         """Whether any edit was recorded."""
         return bool(self._replace or self._delete or self._before or self._after)
@@ -116,10 +142,12 @@ class Edits:
                 out.append(Line(self._replace.get(index, line.body), line.eol))
             out.extend(Line(body, eol or "\n") for body, eol in self._after.get(index, []))
         missing_final_newline = bool(text.lines) and text.lines[-1].eol == ""
-        # A line that lost its place as the last one needs an ending now, and
-        # the new last line goes without one when the original did.
+        # A line that lost its place as the last one needs an ending now (the
+        # one of the line before it, so a CRLF file stays CRLF), and the new
+        # last line goes without one when the original did.
+        ending = text.lines[-2].eol if len(text.lines) > 1 and text.lines[-2].eol else "\n"
         fixed = [
-            Line(line.body, line.eol or "\n") if position < len(out) - 1 else line
+            Line(line.body, line.eol or ending) if position < len(out) - 1 else line
             for position, line in enumerate(out)
         ]
         if fixed and missing_final_newline:
