@@ -80,7 +80,7 @@ def drop_type(draft: Draft) -> None:
     draft.issues.append(
         cli_issue(
             "CLI206",
-            "Root type: names no document kind, so it was kept; weevr 2 rejects a root type key",
+            "The root type: key is not a document kind, so it was kept; weevr 2 rejects it",
             draft.path,
             line=key.start_mark.line + 1,
             hint="Rename the key (and every reference to it).",

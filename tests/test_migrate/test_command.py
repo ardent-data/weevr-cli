@@ -103,3 +103,94 @@ def test_path_must_be_a_folder(tmp_path: Path) -> None:
 def test_v1_project_message_points_at_migrate() -> None:
     assert "weevr migrate" in V1_PROJECT_MESSAGE
     assert "later" not in V1_PROJECT_MESSAGE
+
+
+_EVERY_CODE = {
+    # CLI201: flow root; CLI202: fallback; CLI206: root type that isn't a kind
+    "a.thread": '{config_version: "1.0"}\n',
+    "b.thread": 'type: other\nconfig_version: "1.0"\nalias: ${run_date}\n',
+    # CLI203: no such weave; CLI204: flow entry; CLI205: inline weave named like a file
+    "l.loom": (
+        'config_version: "1.0"\nweaves:\n  - missing\n  - {name: w}\n  - name: w\n    threads: []\n'
+    ),
+    "w.weave": 'config_version: "1.0"\nthreads: []\n',
+    # CLI207: a v1 YAML document whose kind can't be told
+    "c.yaml": 'config_version: "1.0"\n',
+}
+
+
+def _every_code(tmp_path: Path) -> dict[str, object]:
+    root = make_v1_layout(tmp_path / "all.weevr")
+    for rel, content in _EVERY_CODE.items():
+        (root / rel).write_text(content, encoding="utf-8")
+    result = runner.invoke(app, ["--json", "migrate", str(root), "--diff"])
+    assert result.exit_code == 1
+    return json.loads(result.output)
+
+
+def test_every_report_item_says_what_to_do(tmp_path: Path) -> None:
+    data = _every_code(tmp_path)
+    issues = data["issues"]
+    assert isinstance(issues, list)
+    codes = {issue["code"] for issue in issues}
+    assert codes == {"CLI201", "CLI202", "CLI203", "CLI204", "CLI205", "CLI206", "CLI207"}
+    for issue in issues:
+        assert issue["hint"], issue
+        assert issue["file"], issue
+        assert issue["docs_url"].endswith(issue["code"].lower()), issue
+        if issue["code"] not in ("CLI201", "CLI207"):
+            assert isinstance(issue["line"], int), issue
+    left = next(issue for issue in issues if issue["code"] == "CLI201")
+    assert "flow style" in left["message"]
+
+
+def test_json_report_shape_is_pinned(tmp_path: Path) -> None:
+    data = _every_code(tmp_path)
+    assert list(data) == [
+        "project",
+        "written",
+        "files",
+        "created",
+        "rewrites",
+        "issues",
+        "exit_code",
+        "diff",
+    ]
+    files = data["files"]
+    rewrites = data["rewrites"]
+    issues = data["issues"]
+    assert isinstance(files, list) and isinstance(rewrites, list) and isinstance(issues, list)
+    assert all(list(f) == ["file", "status", "rules"] for f in files)
+    assert {f["status"] for f in files} == {"migrated", "unchanged", "left_v1", "created"}
+    assert rewrites and all(
+        list(r) == ["file", "line", "from", "to", "rule", "dotted", "fallback"] for r in rewrites
+    )
+    assert all(
+        list(i)
+        == [
+            "severity",
+            "file",
+            "message",
+            "location",
+            "code",
+            "name",
+            "line",
+            "column",
+            "pointer",
+            "hint",
+            "docs_url",
+        ]
+        for i in issues
+    )
+
+
+def test_text_summary_counts(tmp_path: Path) -> None:
+    root = make_v1_layout(tmp_path / "all.weevr")
+    for rel, content in _EVERY_CODE.items():
+        (root / rel).write_text(content, encoding="utf-8")
+    result = runner.invoke(app, ["migrate", str(root), "--check"], terminal_width=200)
+    assert result.exit_code == 1
+    # Migrated: b.thread, l.loom, w.weave. Unchanged: c.yaml, .weevr/cli.yaml.
+    # Left as v1: a.thread. Warnings: CLI202, CLI203, CLI204, CLI205, CLI206, CLI207.
+    assert "3 files migrated, 2 unchanged, 1 left as v1, 6 warnings" in result.output
+    assert "Would migrate all.weevr" in result.output
