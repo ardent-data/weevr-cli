@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 import pytest
@@ -191,3 +192,25 @@ def test_mask_values_prefers_the_longer_overlapping_value() -> None:
 def test_mask_values_leaves_short_values_alone() -> None:
     issue = ValidationIssue("warning", "Parameter 'eu' at line 7", "f")
     assert mask_values([issue], {"a": "eu", "b": "7"}) == [issue]
+
+
+def test_manifest_failure_is_logged_and_returns_none(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    root = _project(tmp_path)
+    path = write_doc(root / "w.weave", 'config_version: "2.0"\nthreads:\n  - ref: missing.thread\n')
+    with caplog.at_level(logging.DEBUG, logger="weevr_cli"):
+        assert params.manifest_for(path, root) is None
+    assert any("param manifest" in r.getMessage().lower() for r in caplog.records)
+
+
+def test_manifest_bug_is_not_swallowed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = _project(tmp_path)
+    path = write_doc(root / "t.thread", 'config_version: "2.0"\n')
+
+    def broken(*args: object, **kwargs: object) -> None:
+        raise KeyError("bug")
+
+    monkeypatch.setattr(params, "param_manifest", broken)
+    with pytest.raises(KeyError):
+        params.manifest_for(path, root)

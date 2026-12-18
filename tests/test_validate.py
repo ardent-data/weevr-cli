@@ -1616,3 +1616,17 @@ def test_bad_param_value_is_masked_in_output(
     assert "<value>" in issues[0]["message"]
     for output in (text.output, data.output):
         assert "SECRETDATE" not in output
+
+
+def test_param_is_not_called_unused_when_a_file_cannot_be_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(
+        tmp_path,
+        {"w.weave": 'config_version: "2.0"\nthreads:\n  - ref: missing.thread\n'},
+    )
+    monkeypatch.chdir(project)
+    data = _json_validate(["w.weave", "--param", "region=eu"])
+    codes = [i["code"] for i in data["issues"]]
+    assert "C301" in codes
+    assert "CLI104" not in codes

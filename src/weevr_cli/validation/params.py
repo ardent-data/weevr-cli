@@ -10,6 +10,7 @@ place, the way it already does for ``${fabric.*}`` references.
 
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -21,7 +22,10 @@ from weevr.config.manifest_types import ParamManifest
 from weevr.diagnostics import Diagnostic
 from weevr.diagnostics import diagnostic as make_diagnostic
 
+from weevr_cli.validation.failures import LOAD_FAILURES
 from weevr_cli.validation.results import ValidationIssue
+
+logger = logging.getLogger(__name__)
 
 # The failures a placeholder retry can get past.
 MISSING_VALUE_CODES = frozenset({"P101", "P110"})
@@ -210,7 +214,10 @@ def manifest_for(path: Path, project_root: Path | None) -> ParamManifest | None:
     """The file's param manifest, or ``None`` when weevr-core can't build one."""
     try:
         return param_manifest(path, project_root=project_root)
-    except Exception:  # noqa: BLE001 - any failure just means no retry
+    except LOAD_FAILURES:
+        # The load reports the problem itself; without a manifest there is
+        # just no retry.
+        logger.debug("No param manifest for %s", path, exc_info=True)
         return None
 
 

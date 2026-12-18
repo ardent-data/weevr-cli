@@ -14,6 +14,7 @@ from weevr.diagnostics import Diagnostic
 from weevr.errors import WeevError
 
 from weevr_cli.validation.codes import cli_issue
+from weevr_cli.validation.failures import LOAD_FAILURES as LOAD_FAILURES
 from weevr_cli.validation.params import (
     MISSING_VALUE_CODES,
     MissingValues,
@@ -43,12 +44,6 @@ _REFERENCE_CODES = frozenset({"C301", "C303", "C304"})
 _NO_PROJECT_HINT = (
     "Run from inside a weevr project (a folder with weevr.yaml) so references resolve."
 )
-
-# weevr-core raises WeevError for config problems, but some malformed input
-# escapes as a plain exception: a file that is not UTF-8 (UnicodeDecodeError,
-# a ValueError), or a non-string ref such as ``ref: 7`` (TypeError from
-# pathlib). Treat these as a problem with the file rather than a crash.
-LOAD_FAILURES: tuple[type[Exception], ...] = (WeevError, OSError, TypeError, ValueError)
 
 
 def silence_weevr_logging() -> None:
@@ -187,12 +182,18 @@ def check_file(
     """
     manifest = None
     used: set[str] = set()
+    routed: dict[str, Any] = {}
     if params:
         # A value goes only to files that name it: weevr-core warns about a
         # runtime param a load doesn't use.
         manifest = manifest_for(path, project_root)
-        used = set(params) & param_names(path, manifest)
-    missing = MissingValues(values={name: params[name] for name in used} if params else {})
+        named = set(params) & param_names(path, manifest)
+        routed = {name: params[name] for name in named}
+        # Without a manifest there's no telling which names the file uses,
+        # and its load error is reported anyway: count them all as used, so
+        # none is called unused because of it.
+        used = named if manifest is not None else set(params)
+    missing = MissingValues(values=routed)
     fallback = display_path(path, project_root)
     while True:
         try:
