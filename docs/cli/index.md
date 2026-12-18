@@ -19,8 +19,9 @@ weevr validate --param region=eu --param batch=7
 
 A value is used only by the files that declare or use that param. A name no checked file
 knows is reported as `CLI104`. Where a message would include a value, such as a date that
-doesn't parse, it shows `<value>` instead; values shorter than three characters are not
-masked.
+doesn't parse, it shows `<value>` instead. Masking matches the value anywhere in the text, so
+`--param env=dev` also masks the `dev` in "device"; values shorter than three characters are
+not masked.
 
 To see which params each thread, weave and loom takes, where each is declared, and which
 ones a caller must supply:
