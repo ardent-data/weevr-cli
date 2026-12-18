@@ -11,6 +11,7 @@ import yaml
 
 from weevr_cli.migrate.detect import KIND_BY_SUFFIX, Parsed, block_root, detect_kind
 from weevr_cli.migrate.lines import Edits, Text
+from weevr_cli.migrate.scope import ProjectContext
 from weevr_cli.migrate.verify import verify
 from weevr_cli.validation.codes import cli_issue
 from weevr_cli.validation.results import ValidationIssue
@@ -35,6 +36,7 @@ class DocumentResult:
         output: The migrated text; None unless migrated.
         rules: The rule numbers that changed the document.
         issues: CLI issues about the file.
+        rewrites: The references given a namespace, in document order.
     """
 
     path: str
@@ -42,22 +44,42 @@ class DocumentResult:
     output: str | None
     rules: tuple[int, ...] = ()
     issues: list[ValidationIssue] = field(default_factory=list)
+    rewrites: tuple[Rewrite, ...] = ()
 
 
 @dataclass(frozen=True)
-class ProjectContext:
-    """What a document's rules may need to know about the rest of the project.
+class Rewrite:
+    """One bare reference given a namespace (rules 6 to 10).
 
     Attributes:
-        files: Every file in the project folder, project-relative with ``/``.
+        file: Project-relative path.
+        line: 1-based line of the reference.
+        old: The reference as written, e.g. ``${env:-dev}``.
+        new: Its rewrite, e.g. ``${param.env:-dev}``.
+        rule: The rule that classified it (7 to 10).
+        dotted: Whether the name was dotted (classified by its first segment).
+        fallback: Whether rule 10 classified it, a review signal.
     """
 
-    files: frozenset[str] = frozenset()
+    file: str
+    line: int
+    old: str
+    new: str
+    rule: int
+    dotted: bool
+    fallback: bool
 
-    def weave_file(self, name: str) -> str | None:
-        """The ``<name>.weave`` path at the project root, when that file exists."""
-        path = f"{name}.weave"
-        return path if path in self.files else None
+    def to_dict(self) -> dict[str, Any]:
+        """The JSON form, with ``from`` and ``to`` for the reference texts."""
+        return {
+            "file": self.file,
+            "line": self.line,
+            "from": self.old,
+            "to": self.new,
+            "rule": self.rule,
+            "dotted": self.dotted,
+            "fallback": self.fallback,
+        }
 
 
 @dataclass(frozen=True)
@@ -86,6 +108,7 @@ class Draft:
     rules: set[int] = field(default_factory=set)
     issues: list[ValidationIssue] = field(default_factory=list)
     problems: list[Problem] = field(default_factory=list)
+    rewrites: list[Rewrite] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         """Start ``expected`` as a copy of the original data."""
@@ -135,7 +158,7 @@ def migrate_document(path: str, raw: str, context: ProjectContext | None = None)
     Returns:
         The result; the caller writes ``output`` when the status is ``migrated``.
     """
-    from weevr_cli.migrate import envelope, looms
+    from weevr_cli.migrate import envelope, looms, references
 
     text = Text.parse(raw)
     parsed = Parsed.of(text)
@@ -164,6 +187,7 @@ def migrate_document(path: str, raw: str, context: ProjectContext | None = None)
     draft = Draft(path, kind, text, parsed, context or ProjectContext())
     envelope.apply(draft)
     looms.apply(draft)
+    references.apply(draft)
     if draft.problems:
         return left_as_v1(path, draft.problems)
     output = draft.edits.apply(text)
@@ -171,7 +195,12 @@ def migrate_document(path: str, raw: str, context: ProjectContext | None = None)
     if reason is not None:
         return left_as_v1(path, [Problem(reason)])
     return DocumentResult(
-        path, "migrated", output.render(), tuple(sorted(draft.rules)), draft.issues
+        path,
+        "migrated",
+        output.render(),
+        tuple(sorted(draft.rules)),
+        draft.issues,
+        tuple(draft.rewrites),
     )
 
 

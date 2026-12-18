@@ -14,14 +14,16 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
-from weevr_cli.migrate.detect import KIND_BY_SUFFIX, is_migratable_path
+from weevr_cli.migrate.detect import KIND_BY_SUFFIX, Parsed, is_migratable_path
 from weevr_cli.migrate.document import (
     DocumentResult,
     Problem,
-    ProjectContext,
+    Rewrite,
     left_as_v1,
     migrate_document,
 )
+from weevr_cli.migrate.lines import Text
+from weevr_cli.migrate.scope import ProjectContext, build_context
 from weevr_cli.validation.results import ValidationIssue
 
 PROJECT_FILE = "weevr.yaml"
@@ -50,6 +52,7 @@ class Migration:
         originals: The current bytes of each file in ``outputs`` that exists.
         created: Files the migration adds.
         issues: Report items, in file order.
+        rewrites: The references given a namespace, in file order.
     """
 
     root: Path
@@ -58,6 +61,7 @@ class Migration:
     originals: dict[str, bytes] = field(default_factory=dict)
     created: list[str] = field(default_factory=list)
     issues: list[ValidationIssue] = field(default_factory=list)
+    rewrites: list[Rewrite] = field(default_factory=list)
 
     @property
     def left_v1(self) -> bool:
@@ -88,17 +92,20 @@ def plan_migration(root: Path, *, project_id: str | None = None) -> Migration:
         The outcome per file, the new contents, and the report items.
     """
     migration = Migration(root)
-    paths = sorted(p for p in root.rglob("*") if p.is_file())
-    context = ProjectContext(frozenset(p.relative_to(root).as_posix() for p in paths))
-    for path in paths:
-        rel = path.relative_to(root).as_posix()
-        if not is_migratable_path(rel):
+    paths = {p.relative_to(root).as_posix(): p for p in root.rglob("*") if p.is_file()}
+    contents = {
+        rel: path.read_bytes() for rel, path in sorted(paths.items()) if is_migratable_path(rel)
+    }
+    context = build_context({rel: _parse(data) for rel, data in contents.items()}, frozenset(paths))
+    for rel in sorted(paths):
+        if rel not in contents:
             migration.files.append(FileResult(rel, "unchanged"))
             continue
-        data = path.read_bytes()
+        data = contents[rel]
         result = _migrate_bytes(rel, data, context)
         migration.files.append(FileResult(rel, result.status, result.rules))
         migration.issues.extend(result.issues)
+        migration.rewrites.extend(result.rewrites)
         if result.output is not None:
             migration.outputs[rel] = result.output.encode("utf-8")
             migration.originals[rel] = data
@@ -112,6 +119,13 @@ def plan_migration(root: Path, *, project_id: str | None = None) -> Migration:
         migration.files.append(FileResult(PROJECT_FILE, "created", (5,)))
         migration.files.sort(key=lambda f: f.file)
     return migration
+
+
+def _parse(data: bytes) -> Parsed | None:
+    try:
+        return Parsed.of(Text.parse(data.decode("utf-8")))
+    except UnicodeDecodeError:
+        return None
 
 
 def _migrate_bytes(rel: str, data: bytes, context: ProjectContext) -> DocumentResult:

@@ -64,6 +64,12 @@ CLI_CODES: dict[str, CliCode] = {
             "migrate could not convert a weevr 1.x document and left it as it was.",
         ),
         CliCode(
+            "CLI202",
+            "fallback-param",
+            "warning",
+            "A bare reference no params: block in its scope chain declares became a param.",
+        ),
+        CliCode(
             "CLI203",
             "weave-not-found",
             "warning",

@@ -28,7 +28,7 @@ def report_json(migration: Migration, *, written: bool) -> dict[str, Any]:
             {"file": f.file, "status": f.status, "rules": list(f.rules)} for f in migration.files
         ],
         "created": list(migration.created),
-        "rewrites": [],
+        "rewrites": [rewrite.to_dict() for rewrite in migration.rewrites],
         "issues": [issue.to_dict() for issue in migration.issues],
         "exit_code": exit_code(migration),
     }

@@ -115,6 +115,14 @@ style (`{...}`) or JSON, a key the rules edit written in quotes, or a `config_ve
 the rules don't update. weevr 2 won't load the file until it is converted by hand; the hint
 says what to change. `migrate` exits 1 while any document is left as v1.
 
+### CLI202
+
+`fallback-param` · warning. A bare reference such as `${run_date}` matched no param declared in
+its scope chain (the file, then the weaves and looms above it), no `defaults:` key, and no
+Fabric key, so migrate made it `${param.run_date}`. In weevr 1.x only a run's parameters could
+fill it, and a run that supplies it still does. Declare it in a `params:` block so the load
+knows about it; until then weevr 2 warns `P120`.
+
 ### CLI203
 
 `weave-not-found` · warning. A loom names a weave (`- dims`, or `- name: dims` with nothing but
