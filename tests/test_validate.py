@@ -1593,3 +1593,26 @@ def test_chained_thread_repeating_audit_columns_is_warned_on_its_file(
     monkeypatch.chdir(project)
     result = runner.invoke(app, ["--json", "validate", "w.weave"])
     assert ("warning", "R150", "s/b.thread") in _issue_keys(result.output)
+
+
+def test_bad_param_value_is_masked_in_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(
+        tmp_path,
+        {
+            "t.thread": 'config_version: "2.0"\n'
+            "params:\n  d: {name: d, type: date, required: true}\n"
+            'sources: {main: {type: delta, alias: "silver.t_${param.d}"}}\n'
+            "target: {alias: silver.t}\n"
+        },
+    )
+    monkeypatch.chdir(project)
+    args = ["validate", "t.thread", "--param", "d=SECRETDATE"]
+    text = runner.invoke(app, args, terminal_width=200)
+    data = runner.invoke(app, ["--json", *args])
+    issues = json.loads(data.output)["issues"]
+    assert [i["code"] for i in issues] == ["P103"]
+    assert "<value>" in issues[0]["message"]
+    for output in (text.output, data.output):
+        assert "SECRETDATE" not in output

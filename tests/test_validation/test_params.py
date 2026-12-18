@@ -11,7 +11,7 @@ from weevr.errors import ConfigError
 from tests.helpers import write_doc, write_weevr_yaml
 from weevr_cli.validation import engine, params
 from weevr_cli.validation.engine import check_file
-from weevr_cli.validation.params import pointer_position
+from weevr_cli.validation.params import mask_values, pointer_position
 from weevr_cli.validation.results import ValidationIssue
 
 _TYPES = {
@@ -171,3 +171,23 @@ def test_unreadable_reference_fills_every_remaining_name(
         ("P110", "t.thread"),
     ]
     assert check.values is not None
+
+
+def test_mask_values_replaces_every_supplied_value() -> None:
+    issue = ValidationIssue(
+        "error", "bad 'hunter2-long' and 'abc'", "f", hint="use hunter2-long elsewhere"
+    )
+    (masked,) = mask_values([issue], {"a": "hunter2-long", "b": "abc", "c": "7", "d": ""})
+    assert masked.message == "bad '<value>' and '<value>'"
+    assert masked.hint == "use <value> elsewhere"
+
+
+def test_mask_values_prefers_the_longer_overlapping_value() -> None:
+    issue = ValidationIssue("error", "got 'secret-extended'", "f")
+    (masked,) = mask_values([issue], {"a": "secret", "b": "secret-extended"})
+    assert masked.message == "got '<value>'"
+
+
+def test_mask_values_leaves_short_values_alone() -> None:
+    issue = ValidationIssue("warning", "Parameter 'eu' at line 7", "f")
+    assert mask_values([issue], {"a": "eu", "b": "7"}) == [issue]

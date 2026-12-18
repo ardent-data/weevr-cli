@@ -21,6 +21,8 @@ from weevr.config.manifest_types import ParamManifest
 from weevr.diagnostics import Diagnostic
 from weevr.diagnostics import diagnostic as make_diagnostic
 
+from weevr_cli.validation.results import ValidationIssue
+
 # The failures a placeholder retry can get past.
 MISSING_VALUE_CODES = frozenset({"P101", "P110"})
 
@@ -134,6 +136,42 @@ def _param_name(diagnostic: Diagnostic) -> str | None:
     if len(parts) == 2 and parts[0] == "params":
         return parts[1]
     return None
+
+
+VALUE_MASK = "<value>"
+# Shorter values are left as they are: replacing "7" or "eu" would mangle
+# unrelated text, and a value that short isn't a secret worth hiding.
+_MIN_MASKED_LENGTH = 3
+
+
+def mask_values(issues: list[ValidationIssue], params: dict[str, str]) -> list[ValidationIssue]:
+    """Replace every ``--param`` value in issue messages and hints.
+
+    weevr-core quotes a bad value in some messages (``P103``), and a plan
+    check can name an alias built from one. Longer values are replaced
+    first, so a value that contains another is masked whole.
+    """
+    values = sorted(
+        {v for v in params.values() if len(v) >= _MIN_MASKED_LENGTH}, key=len, reverse=True
+    )
+    if not values:
+        return issues
+
+    def mask(text: str | None) -> str | None:
+        if text is None:
+            return None
+        for value in values:
+            text = text.replace(value, VALUE_MASK)
+        return text
+
+    masked: list[ValidationIssue] = []
+    for issue in issues:
+        message, hint = mask(issue.message), mask(issue.hint)
+        if message == issue.message and hint == issue.hint:
+            masked.append(issue)
+        else:
+            masked.append(replace(issue, message=message or "", hint=hint))
+    return masked
 
 
 def parse_param_args(args: list[str]) -> dict[str, str]:

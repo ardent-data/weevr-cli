@@ -28,6 +28,7 @@ from weevr_cli.validation.engine import (
 )
 from weevr_cli.validation.loom_scope import LoomScope
 from weevr_cli.validation.orphans import find_orphans
+from weevr_cli.validation.params import mask_values
 from weevr_cli.validation.results import ValidationIssue, ValidationResult
 from weevr_cli.validation.semantic import check_resolved
 
@@ -186,7 +187,7 @@ def run_validate(
     Args:
         path: Optional file or directory to validate.
         strict: Whether to treat warnings as errors.
-        params: Param values from ``--param``; values are never printed.
+        params: Param values from ``--param``; they are masked in the output.
         project_root: The project root, or None when validating an explicit
             path outside any project.
         state: Application state.
@@ -297,7 +298,7 @@ def run_validate(
         all_issues.extend(_unused_params(set(params) - used_params, target_path, project_root))
 
     result = ValidationResult(
-        issues=dedupe_issues(all_issues),
+        issues=dedupe_issues(mask_values(all_issues, params or {})),
         files_checked=len(files_to_check),
     )
 
