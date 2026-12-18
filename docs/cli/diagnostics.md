@@ -76,6 +76,13 @@ Validation runs without a Fabric run context, so two of weevr-core's errors are 
 warnings: `P101` (a declared parameter has no value and no default) and `P110` (a variable
 nothing resolves yet). Use `--strict` to fail on them.
 
+Neither warning stops the check. `validate` reports it and loads the file again with a
+placeholder value for that param (`<param.region>` for a string, `0` for an int, and so on),
+so the rest of the file and the plan-time checks for its weave or loom still run. Each
+missing param is reported once, on the file that declares it (`weevr.yaml` for a project
+param) or, for `P110`, at the reference. Give real values with `--param NAME=VALUE`; a
+value of the wrong type is a `P102` error.
+
 ## CLI codes
 
 ### CLI101

@@ -7,6 +7,16 @@
   `C491` (thread-level `execution:`), once, on that thread's file. Before, `C484` also
   appeared on each weave that references the thread, and `C491` appeared only on the
   weave. A thread defined inline in a weave keeps its warnings on the weave file.
+- **A required param with no value no longer hides the rest of the project.** Before, a
+  required param in `weevr.yaml` without a default stopped every file at load, so
+  `validate` passed without checking anything else. Now `validate` warns once per param
+  and checks the files with a placeholder value. A project that passed before may now
+  report errors that were hidden. Template threads whose params a weave supplies are
+  checked the same way, and `list --format dag` plans these projects too.
+- **`validate --param NAME=VALUE`.** Gives a param a value for the check. A name no
+  checked file uses is reported as `CLI104`; values are never printed.
+- **`list --format params`.** Lists the params each thread, weave and loom takes, with
+  type, default, where each is declared, and which ones a caller must supply.
 
 ## 3.0.0-alpha.2 (pre-release)
 

@@ -157,18 +157,39 @@ weave or loom, or run `weevr validate` with no path, to check them.
 References to `${param.x}`, `${env.X}`, and other variables are resolved
 during validation. Because validation runs without a Fabric run context:
 
-- A declared parameter with no default and no runtime value is a **warning**.
-- A `${...}` variable with nothing to resolve it and no `:-default` is a
-  **warning**.
+- A declared parameter with no default and no runtime value is a **warning**
+  (`P101`).
+- A `${param.x}` that nothing declares, such as a template thread whose
+  weave supplies it, is a **warning** (`P110`).
 - `${fabric.workspace_id}`, `${fabric.lakehouse_id}`, and
   `${fabric.workspace_name}` resolve to placeholder values, so the rest of
   the file is still checked.
 
-Loading stops at the first unresolved parameter or variable, so a file with
-one of these warnings is only partly validated: later problems in it, and
-the plan-time checks for its weave, are not reported until it resolves.
-Give parameters defaults where you can, and use `--strict` in CI to treat
-these warnings as errors.
+References must name a namespace. A bare `${x}` is an error (`P111`), and so
+is an unknown namespace such as `${foo.x}` or a misspelled
+`${fabric.workspce_id}` (`P112`).
+
+### Params at validate time
+
+A param with no value doesn't stop validation. `validate` reports the warning,
+then checks the file again with a placeholder for that param:
+`<param.NAME>` for a string, `0` for an int, and a value of the declared type
+for the others. Later problems in the file, and the plan-time checks for its
+weave or loom, are still reported.
+
+Pass real values with `--param`:
+
+```bash
+weevr validate --param region=eu --param run_date=2024-01-01
+```
+
+Each value is checked against the param's declared type. A value goes only to
+the files that declare or use that param; a name nothing uses is reported as
+`CLI104`, which usually means a typo. Values never appear in the output.
+
+`weevr list --format params` shows every param, its type and default, and the
+file it's declared in. Use `--strict` in CI to treat the missing-value
+warnings as errors.
 
 ## Orphan detection
 
