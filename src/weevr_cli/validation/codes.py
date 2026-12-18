@@ -64,6 +64,24 @@ CLI_CODES: dict[str, CliCode] = {
             "migrate could not convert a weevr 1.x document and left it as it was.",
         ),
         CliCode(
+            "CLI203",
+            "weave-not-found",
+            "warning",
+            "A loom names a weave with no matching .weave file at the project root.",
+        ),
+        CliCode(
+            "CLI204",
+            "flow-style-entry",
+            "warning",
+            "A loom weave entry in flow style that migrate leaves as it is.",
+        ),
+        CliCode(
+            "CLI205",
+            "inline-weave-shadows-file",
+            "warning",
+            "An inline weave named like a weave file at the project root.",
+        ),
+        CliCode(
             "CLI206",
             "root-type-param",
             "warning",

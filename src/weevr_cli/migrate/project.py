@@ -15,7 +15,13 @@ from pathlib import Path
 from typing import Literal
 
 from weevr_cli.migrate.detect import KIND_BY_SUFFIX, is_migratable_path
-from weevr_cli.migrate.document import DocumentResult, Problem, left_as_v1, migrate_document
+from weevr_cli.migrate.document import (
+    DocumentResult,
+    Problem,
+    ProjectContext,
+    left_as_v1,
+    migrate_document,
+)
 from weevr_cli.validation.results import ValidationIssue
 
 PROJECT_FILE = "weevr.yaml"
@@ -82,13 +88,15 @@ def plan_migration(root: Path, *, project_id: str | None = None) -> Migration:
         The outcome per file, the new contents, and the report items.
     """
     migration = Migration(root)
-    for path in sorted(p for p in root.rglob("*") if p.is_file()):
+    paths = sorted(p for p in root.rglob("*") if p.is_file())
+    context = ProjectContext(frozenset(p.relative_to(root).as_posix() for p in paths))
+    for path in paths:
         rel = path.relative_to(root).as_posix()
         if not is_migratable_path(rel):
             migration.files.append(FileResult(rel, "unchanged"))
             continue
         data = path.read_bytes()
-        result = _migrate_bytes(rel, data)
+        result = _migrate_bytes(rel, data, context)
         migration.files.append(FileResult(rel, result.status, result.rules))
         migration.issues.extend(result.issues)
         if result.output is not None:
@@ -106,14 +114,14 @@ def plan_migration(root: Path, *, project_id: str | None = None) -> Migration:
     return migration
 
 
-def _migrate_bytes(rel: str, data: bytes) -> DocumentResult:
+def _migrate_bytes(rel: str, data: bytes, context: ProjectContext) -> DocumentResult:
     try:
         raw = data.decode("utf-8")
     except UnicodeDecodeError:
         if Path(rel).suffix.lower() in KIND_BY_SUFFIX:
             return left_as_v1(rel, [Problem("the file isn't UTF-8 text")])
         return DocumentResult(rel, "unchanged", None)
-    return migrate_document(rel, raw)
+    return migrate_document(rel, raw, context)
 
 
 def write_migration(migration: Migration) -> list[str]:

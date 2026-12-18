@@ -45,6 +45,22 @@ class DocumentResult:
 
 
 @dataclass(frozen=True)
+class ProjectContext:
+    """What a document's rules may need to know about the rest of the project.
+
+    Attributes:
+        files: Every file in the project folder, project-relative with ``/``.
+    """
+
+    files: frozenset[str] = frozenset()
+
+    def weave_file(self, name: str) -> str | None:
+        """The ``<name>.weave`` path at the project root, when that file exists."""
+        path = f"{name}.weave"
+        return path if path in self.files else None
+
+
+@dataclass(frozen=True)
 class Problem:
     """Why a document can't be converted, and where."""
 
@@ -64,6 +80,7 @@ class Draft:
     kind: str
     text: Text
     parsed: Parsed
+    context: ProjectContext = field(default_factory=ProjectContext)
     edits: Edits = field(default_factory=Edits)
     expected: Any = None
     rules: set[int] = field(default_factory=set)
@@ -81,30 +98,44 @@ class Draft:
 
     def replace_value(self, node: yaml.Node, new: str) -> bool:
         """Replace a one-line scalar's text in place; False (and a problem) otherwise."""
-        start, end = node.start_mark, node.end_mark
-        if start.line != end.line:
-            self.leave("a value the rules edit spans more than one line", node)
-            return False
-        body = self.text.lines[start.line].body
+        return self.replace_spans([(node, new)])
+
+    def replace_spans(self, spans: list[tuple[yaml.Node, str]]) -> bool:
+        """Replace the text of nodes that sit on one line, all in one edit.
+
+        False, with a problem recorded, when a node spans lines, the nodes sit
+        on different lines, or another rule already edits that line.
+        """
+        first = spans[0][0]
+        line = first.start_mark.line
+        for node, _ in spans:
+            if node.start_mark.line != line or node.end_mark.line != line:
+                self.leave("a value the rules edit spans more than one line", first)
+                return False
+        body = self.text.lines[line].body
+        for node, new in sorted(spans, key=lambda s: s[0].start_mark.column, reverse=True):
+            body = body[: node.start_mark.column] + new + body[node.end_mark.column :]
         try:
-            self.edits.replace(start.line, body[: start.column] + new + body[end.column :])
+            self.edits.replace(line, body)
         except ValueError:
-            self.leave("two rules edit the same line", node)
+            self.leave("two rules edit the same line", first)
             return False
         return True
 
 
-def migrate_document(path: str, raw: str) -> DocumentResult:
-    """Apply the rules that need only the document itself.
+def migrate_document(path: str, raw: str, context: ProjectContext | None = None) -> DocumentResult:
+    """Apply the migration rules to one document.
 
     Args:
         path: Project-relative path (its extension can name the kind).
         raw: The file's text.
+        context: What the rules need from the rest of the project; an empty
+            project when None.
 
     Returns:
         The result; the caller writes ``output`` when the status is ``migrated``.
     """
-    from weevr_cli.migrate import envelope
+    from weevr_cli.migrate import envelope, looms
 
     text = Text.parse(raw)
     parsed = Parsed.of(text)
@@ -130,8 +161,9 @@ def migrate_document(path: str, raw: str) -> DocumentResult:
         reason = "its root is not a block mapping at column 0 (flow style, JSON, or indented)"
         return left_as_v1(path, [Problem(reason)])
 
-    draft = Draft(path, kind, text, parsed)
+    draft = Draft(path, kind, text, parsed, context or ProjectContext())
     envelope.apply(draft)
+    looms.apply(draft)
     if draft.problems:
         return left_as_v1(path, draft.problems)
     output = draft.edits.apply(text)

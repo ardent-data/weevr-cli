@@ -115,6 +115,25 @@ style (`{...}`) or JSON, a key the rules edit written in quotes, or a `config_ve
 the rules don't update. weevr 2 won't load the file until it is converted by hand; the hint
 says what to change. `migrate` exits 1 while any document is left as v1.
 
+### CLI203
+
+`weave-not-found` · warning. A loom names a weave (`- dims`, or `- name: dims` with nothing but
+a `condition`) and there is no `dims.weave` at the project root, so migrate can't turn the
+entry into `ref: dims.weave`. weevr 1.x couldn't load it either. Fix the name, or add
+`ref:` with the weave's path.
+
+### CLI204
+
+`flow-style-entry` · warning. A loom's weave entry is written in flow style (`weaves: [dims]` or
+`- {name: dims}`), which migrate doesn't edit. weevr 2 needs `ref:` for a weave in its own
+file: write the entry in block style and run migrate again, or change it to `ref: dims.weave`.
+
+### CLI205
+
+`inline-weave-shadows-file` · warning. An inline weave in a loom has the same name as a weave
+file at the project root. weevr 1.x loaded the file instead of the inline body; weevr 2 always
+uses the inline body. Check which one you mean, and remove the other or use `ref:`.
+
 ### CLI206
 
 `root-type-param` · warning. A migrated document has a root `type:` whose value names no
