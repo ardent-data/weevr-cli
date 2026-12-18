@@ -18,7 +18,7 @@ from weevr.model import Thread
 
 from weevr_cli.validation.engine import LOAD_FAILURES, display_path, issue_from_diagnostic
 from weevr_cli.validation.orphans import normalize_ref
-from weevr_cli.validation.resolved import load_resolved
+from weevr_cli.validation.resolved import load_resolved, weave_files
 from weevr_cli.validation.results import ValidationIssue
 
 
@@ -79,13 +79,10 @@ def check_resolved(path: Path, *, project_root: Path | None = None) -> list[Vali
         for d in loaded.diagnostics
     ]
 
-    weave_files: dict[str, str] = {
-        name: file_for(weave.qualified_key, loaded_file)
-        for name, weave in loaded.resolved_weaves.items()
-    }
+    weave_paths = weave_files(loaded, project_root=project_root)
 
     for weave_name, threads in loaded.resolved_threads.items():
-        weave_file = weave_files.get(weave_name, loaded_file)
+        weave_file = weave_paths.get(weave_name, loaded_file)
         for thread in threads.values():
             if thread.load is None or thread.load.mode == "full":
                 continue
@@ -98,7 +95,7 @@ def check_resolved(path: Path, *, project_root: Path | None = None) -> list[Vali
                 )
 
     for plan_issue in loaded.validate_plans():
-        weave_file = weave_files.get(plan_issue.weave_name, loaded_file)
+        weave_file = weave_paths.get(plan_issue.weave_name, loaded_file)
         # weevr-core attaches a diagnostic to every plan issue it builds; the
         # generic "plan failed" code covers one that arrives without.
         plan_diagnostic = plan_issue.diagnostic or make_diagnostic("D100", plan_issue.message)
