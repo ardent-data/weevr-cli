@@ -22,7 +22,7 @@ from weevr.diagnostics import Diagnostic
 from weevr.diagnostics import diagnostic as make_diagnostic
 
 # The failures a placeholder retry can get past.
-MISSING_VALUE_CODES = frozenset({"P101"})
+MISSING_VALUE_CODES = frozenset({"P101", "P110"})
 
 # Placeholder values by declared type. Strings follow the Fabric placeholders'
 # style; the other types need a value of the right type to load.

@@ -9,7 +9,7 @@ from weevr.diagnostics import diagnostic as make_diagnostic
 from weevr.errors import ConfigError
 
 from tests.helpers import write_doc, write_weevr_yaml
-from weevr_cli.validation import engine
+from weevr_cli.validation import engine, params
 from weevr_cli.validation.engine import check_file
 from weevr_cli.validation.params import pointer_position
 from weevr_cli.validation.results import ValidationIssue
@@ -129,3 +129,45 @@ def test_pointer_position(tmp_path: Path) -> None:
     assert pointer_position(path, "/threads/3/name") is None
     assert pointer_position(path, "/nope") is None
     assert pointer_position(tmp_path / "missing.yaml", "/a") is None
+
+
+_TEMPLATE = (
+    'config_version: "2.0"\n'
+    'sources: {main: {type: delta, alias: "silver.${param.aa}"}}\n'
+    'target: {alias: "gold.${param.bb}"}\n'
+)
+
+
+def test_each_undeclared_param_is_reported_at_its_reference(tmp_path: Path) -> None:
+    root = _project(tmp_path)
+    path = write_doc(root / "t.thread", _TEMPLATE)
+    check = check_file(path, project_root=root)
+    assert _codes(check.issues) == [
+        ("warning", "P110", "t.thread", "sources.main.alias"),
+        ("warning", "P110", "t.thread", "target.alias"),
+    ]
+    assert [i.line for i in check.issues] == [3, 4]
+    assert check.values is not None
+
+
+def test_template_thread_other_errors_are_reported(tmp_path: Path) -> None:
+    root = _project(tmp_path)
+    path = write_doc(root / "t.thread", _TEMPLATE + "steps:\n  - filter: {expr: \"x = '${y}'\"}\n")
+    # The retry gets past the first missing value; the bare reference is a
+    # real error, so checking stops there, as for any file with an error.
+    codes = [i.code for i in check_file(path, project_root=root).issues]
+    assert codes == ["P110", "P111"]
+
+
+def test_unreadable_reference_fills_every_remaining_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _project(tmp_path)
+    path = write_doc(root / "t.thread", _TEMPLATE)
+    monkeypatch.setattr(params, "_referenced_params", lambda file, pointer: set())
+    check = check_file(path, project_root=root)
+    assert sorted((i.code, i.file) for i in check.issues) == [
+        ("P110", "t.thread"),
+        ("P110", "t.thread"),
+    ]
+    assert check.values is not None

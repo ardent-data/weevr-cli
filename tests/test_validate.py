@@ -1380,3 +1380,45 @@ def test_required_project_params_keep_plan_checks(
     result = runner.invoke(app, ["--json", "validate"])
     found = {(i["code"], i["file"]) for i in json.loads(result.output)["issues"]}
     assert ("D102", "w.weave") in found
+
+
+_TEMPLATE_THREAD = (
+    'config_version: "2.0"\n'
+    'sources: {main: {type: delta, alias: "silver.${param.src}"}}\n'
+    "target: {alias: silver.same}\n"
+)
+
+
+def test_weave_with_template_thread_gets_load_warnings_and_plan_checks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(
+        tmp_path,
+        {
+            "s/tpl.thread": _TEMPLATE_THREAD,
+            "s/other.thread": 'config_version: "2.0"\n'
+            "sources: {main: {type: delta, alias: silver.raw}}\n"
+            "target: {alias: silver.same}\n",
+            "w.weave": 'config_version: "2.0"\nthreads:\n'
+            "  - ref: s/tpl.thread\n    params: {src: one, unused: x}\n"
+            "  - ref: s/other.thread\n",
+            "daily.loom": 'config_version: "2.0"\nweaves:\n  - ref: w.weave\n',
+        },
+    )
+    monkeypatch.chdir(project)
+    result = runner.invoke(app, ["--json", "validate"])
+    found = {(i["severity"], i["code"], i["file"]) for i in json.loads(result.output)["issues"]}
+    assert ("warning", "P110", "s/tpl.thread") in found
+    assert ("warning", "P120", "s/tpl.thread") in found
+    assert ("warning", "P123", "w.weave") in found
+    assert ("error", "D102", "w.weave") in found
+
+
+def test_strict_makes_template_param_warnings_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(tmp_path, {"s/tpl.thread": _TEMPLATE_THREAD})
+    monkeypatch.chdir(project)
+    data = _json_validate(["s/tpl.thread", "--strict"])
+    assert [(i["severity"], i["code"]) for i in data["issues"]] == [("error", "P110")]
+    assert data["exit_code"] == 1
