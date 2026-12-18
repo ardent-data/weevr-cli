@@ -135,3 +135,80 @@ def test_other_audit_column_shapes_leave_the_document(defaults: str) -> None:
 def test_inline_audit_columns_are_untouched() -> None:
     body = "threads:\n  - name: t\n    defaults:\n      audit_columns:\n        _a: x\n"
     assert _out(body) == body
+
+
+# --- rule 12: execution.log_level and execution.trace ---
+
+
+def test_execution_with_nothing_else_becomes_telemetry_in_place() -> None:
+    body = "execution:  # nightly logging\n  log_level: verbose  # chatty\n  trace: false\n"
+    assert _out(body) == (
+        "telemetry:  # nightly logging\n  level: verbose  # chatty\n  spans: false\n"
+    )
+
+
+def test_other_execution_keys_stay_and_telemetry_follows() -> None:
+    body = (
+        "execution:\n"
+        "  trace: false\n"
+        "  max_parallel_threads: 2\n"
+        "  # a note\n"
+        "  log_level: debug\n"
+        "  capture_samples:\n"
+        "    rows: 10\n"
+        "\n"
+        "threads: []\n"
+    )
+    assert _out(body) == (
+        "execution:\n"
+        "  max_parallel_threads: 2\n"
+        "  # a note\n"
+        "  capture_samples:\n"
+        "    rows: 10\n"
+        "telemetry:\n"
+        "  spans: false\n"
+        "  level: debug\n"
+        "\n"
+        "threads: []\n"
+    )
+
+
+def test_moved_last_lines_and_endings() -> None:
+    raw = 'config_version: "1.0"\r\nexecution:\r\n  max_parallel_threads: 2\r\n  trace: true'
+    result = migrate_document("w.weave", raw)
+    assert result.output == (
+        'kind: weave\r\nconfig_version: "2.0"\r\n'
+        "execution:\r\n  max_parallel_threads: 2\r\ntelemetry:\r\n  spans: true"
+    )
+
+
+def test_a_reference_in_a_moved_value_is_rewritten() -> None:
+    body = "execution:\n  log_level: ${level}\n  retries: 1\n"
+    assert _out(body) == ("execution:\n  retries: 1\ntelemetry:\n  level: ${param.level}\n")
+
+
+def test_execution_without_logging_keys_is_untouched() -> None:
+    body = "execution:\n  max_parallel_threads: 2\n"
+    assert _out(body) == body
+
+
+@pytest.mark.parametrize(
+    "execution",
+    [
+        "execution: {log_level: debug}\n",
+        "execution:\n  log_level:\n    debug\n",
+        'execution:\n  "trace": true\n',
+        '"execution":\n  trace: true\n',
+        "execution:\n  trace: true\ntelemetry:\n  level: info\n",
+    ],
+)
+def test_other_execution_shapes_leave_the_document(execution: str) -> None:
+    result = _migrate(execution)
+    assert result.status == "left_v1"
+    assert [i.code for i in result.issues] == ["CLI201"]
+    assert "execution" in result.issues[0].message or "telemetry" in result.issues[0].message
+
+
+def test_inline_execution_is_untouched() -> None:
+    body = "threads:\n  - name: t\n    execution:\n      log_level: debug\n"
+    assert _out(body) == body

@@ -1,7 +1,9 @@
 """Rules 11 and 12: blocks whose keys moved in v2.
 
-Rule 11 moves ``defaults.audit_columns`` under ``defaults.target``. Both
-read only a document's root blocks; inline weaves and threads keep theirs.
+Rule 11 moves ``defaults.audit_columns`` under ``defaults.target``; rule 12
+moves ``execution.log_level`` and ``execution.trace`` to ``telemetry.level``
+and ``telemetry.spans``. Both read only a document's root blocks; inline
+weaves and threads keep theirs.
 Lines are moved with :meth:`Edits.carry`, so a reference rewritten on a
 moved line (rule 6) travels with it.
 """
@@ -21,9 +23,13 @@ _AUDIT_SHAPE = (
 )
 
 
+_TELEMETRY_KEYS = {"log_level": "level", "trace": "spans"}
+
+
 def apply(draft: Draft) -> None:
-    """Apply rule 11 to the draft."""
+    """Apply rules 11 and 12 to the draft."""
     _audit_columns(draft)
+    _telemetry(draft)
 
 
 def _audit_columns(draft: Draft) -> None:
@@ -121,6 +127,69 @@ def _merge(
         comments = []
 
 
+def _telemetry(draft: Draft) -> None:
+    entry = draft.parsed.root_entry("execution")
+    if entry is None:
+        return
+    header, block = entry
+    if not isinstance(block, yaml.MappingNode):
+        return
+    moved = [
+        (key, value)
+        for key, value in block.value
+        if isinstance(key, yaml.ScalarNode) and key.value in _TELEMETRY_KEYS
+    ]
+    if not moved:
+        return
+    if block.flow_style:
+        draft.leave("execution is in flow style, so its logging keys can't move", header)
+        return
+    if draft.parsed.root_entry("telemetry") is not None:
+        draft.leave("execution has logging keys and a root telemetry block already exists", header)
+        return
+    for key, value in moved:
+        if key.style is not None or header.style is not None:
+            draft.leave("a key rule 12 renames (execution, log_level, trace) is in quotes", key)
+            return
+        if not _one_line_entries_of([(key, value)]):
+            draft.leave(f"execution.{key.value} is not a one-line entry", key)
+            return
+
+    try:
+        if len(moved) == len(block.value):
+            # Nothing else in execution: rename it and its lines in place.
+            _rename(draft, header, "telemetry")
+            for key, _ in moved:
+                _rename(draft, key, _TELEMETRY_KEYS[key.value])
+        else:
+            after = draft.last_content_line(block)
+            eol = draft.text.lines[header.start_mark.line].eol or "\n"
+            bodies = ["telemetry:"]
+            for key, _ in moved:
+                body = draft.edits.carry(draft.text, key.start_mark.line)
+                bodies.append(_renamed(body, key, _TELEMETRY_KEYS[key.value]))
+            draft.edits.insert_after(after, bodies, eol=eol)
+    except ValueError:
+        draft.leave("two rules edit the same lines of execution", header)
+        return
+
+    data: dict[str, Any] = draft.expected["execution"]
+    telemetry = {_TELEMETRY_KEYS[key.value]: data.pop(key.value) for key, _ in moved}
+    if not data:
+        del draft.expected["execution"]
+    draft.expected["telemetry"] = telemetry
+    draft.rules.add(12)
+
+
+def _rename(draft: Draft, key: yaml.ScalarNode, new: str) -> None:
+    index = key.start_mark.line
+    draft.edits.update(index, _renamed(draft.edits.current(draft.text, index), key, new))
+
+
+def _renamed(body: str, key: yaml.ScalarNode, new: str) -> str:
+    return body[: key.start_mark.column] + new + body[key.end_mark.column :]
+
+
 def _insert_after(draft: Draft, after: int, source: int, body: str) -> None:
     """Insert ``body`` after line ``after``, with the ending of line ``source``."""
     draft.edits.insert_after(after, [body], eol=draft.text.lines[source].eol or "\n")
@@ -140,7 +209,12 @@ def _is_block(node: yaml.Node) -> bool:
 
 def _one_line_entries(block: yaml.Node) -> bool:
     assert isinstance(block, yaml.MappingNode)
-    for key, value in block.value:
+    return _one_line_entries_of(block.value)
+
+
+def _one_line_entries_of(entries: list[tuple[yaml.Node, yaml.Node]]) -> bool:
+    """Whether each ``key: value`` sits whole on the key's line (no block values)."""
+    for key, value in entries:
         line = key.start_mark.line
         if key.end_mark.line != line or value.start_mark.line != line:
             return False
