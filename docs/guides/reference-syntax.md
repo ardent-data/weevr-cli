@@ -113,6 +113,12 @@ several weaves reference it.
 
 ## Checks across threads
 
+Loading a weave or loom checks each thread's load and write modes. A mode the
+engine rejects at run time, such as `incremental_watermark` with
+`write.mode: overwrite`, is an error; a risky one, such as an inclusive
+watermark with `write.mode: append`, is a warning. Thread-level `execution:`
+blocks, which the engine does not apply, are a warning too.
+
 After a weave or loom loads cleanly, `weevr validate` runs the checks the
 engine otherwise only runs when it plans the weave:
 
@@ -122,14 +128,11 @@ engine otherwise only runs when it plans the weave:
   not in the weave.
 - **Unordered writers** — two threads writing the same target with no
   dependency between them and no mutually exclusive conditions.
-- **Incremental loads** — load and write modes that the engine rejects at run
-  time, such as `incremental_watermark` with `write.mode: overwrite`.
-- **Ignored settings** — thread-level `execution:` blocks, which the engine
-  does not apply (warning).
 
-These are reported on the weave file, or on the thread file for per-thread
-problems. `weevr list --format dag` shows the plan the engine builds when a
-weave passes.
+A problem with one thread is reported once, on the file the thread is written
+in: its own file, or the weave file for a thread defined inline. Plan problems
+are reported on the weave file. `weevr list --format dag` shows the plan the
+engine builds when a weave passes.
 
 ## Column sets from a loom
 
