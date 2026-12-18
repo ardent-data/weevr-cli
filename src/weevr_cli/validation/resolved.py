@@ -77,3 +77,32 @@ def own_weave_files(loaded: LoadedConfig, *, project_root: Path | None) -> dict[
         for name, file in weave_files(loaded, project_root=project_root).items()
         if file != loom_file
     }
+
+
+def _files_by_name(document: ResolvedDocument, project_root: Path | None) -> dict[str, set[str]]:
+    """Every node of the tree, the root included, as name → the files it is written in."""
+    files: dict[str, set[str]] = {}
+    pending = [document]
+    while pending:
+        node = pending.pop()
+        file = source_file(node, project_root)
+        if file is not None:
+            files.setdefault(node.name, set()).add(file)
+        pending.extend(node.children.values())
+    return files
+
+
+def node_files(loaded: LoadedConfig, *, project_root: Path | None) -> dict[str, str]:
+    """The source file of each config in the tree whose name points to exactly one file.
+
+    weevr-core reports some load warnings about a thread or weave with only
+    its name (``Diagnostic.node``) and no file. This maps such a name back to
+    the file the config is written in. A name that more than one file uses
+    (two weaves of a loom, each with a thread ``inc`` from a different file) is
+    left out, since the warning could belong to either.
+    """
+    return {
+        name: next(iter(files))
+        for name, files in _files_by_name(loaded.document, project_root).items()
+        if len(files) == 1
+    }

@@ -1281,3 +1281,25 @@ def test_validate_text_output_prints_message_and_hint_literally(
     result = runner.invoke(app, ["validate", "a.thread"])
     assert "bad [red]value[/red]" in result.output
     assert "hint: use [bold]auto[/bold]" in result.output
+
+
+def test_thread_load_warning_reported_once_on_thread_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    inclusive_append = (
+        "load: {mode: incremental_watermark, watermark_column: ts, watermark_type: timestamp,"
+        " watermark_inclusive: true}\n"
+        "write: {mode: append}\n"
+    )
+    project = _make_project(
+        tmp_path,
+        {
+            "staging/stg_customers.thread": _THREAD + inclusive_append,
+            "staging.weave": _WEAVE,
+            "daily.loom": _LOOM,
+        },
+    )
+    monkeypatch.chdir(project)
+    result = runner.invoke(app, ["--json", "validate"])
+    issues = [(i["code"], i["file"]) for i in json.loads(result.output)["issues"]]
+    assert issues == [("C484", "staging/stg_customers.thread")]

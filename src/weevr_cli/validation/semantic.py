@@ -1,49 +1,25 @@
-"""Engine rules checked after a weave or loom loads cleanly.
+"""Load warnings and plan-time checks for a weave or loom that loads cleanly.
 
-These are rules the engine only enforces when it plans or runs a weave:
-incremental-load conflicts, ignored execution settings, dependency cycles,
-and unordered writers of the same target. Running them here reports the
-problem before deploy instead of in a failed Fabric run.
+The load reports warnings such as ignored execution settings or risky
+incremental settings. The engine plans a weave only when it runs it, so
+dependency cycles and unordered writers of the same target would otherwise
+show up in a failed Fabric run; checking them here reports the problem
+before deploy.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
 
-from weevr.config.parser import TYPED_EXTENSIONS
-from weevr.config.validation import incremental_config_diagnostics
 from weevr.diagnostics import diagnostic as make_diagnostic
-from weevr.model import Thread
 
 from weevr_cli.validation.engine import LOAD_FAILURES, display_path, issue_from_diagnostic
-from weevr_cli.validation.orphans import normalize_ref
-from weevr_cli.validation.resolved import load_resolved, weave_files
+from weevr_cli.validation.resolved import load_resolved, node_files, weave_files
 from weevr_cli.validation.results import ValidationIssue
 
 
-def _incremental_input(thread: Thread) -> dict[str, Any]:
-    """Build the dict ``validate_incremental_config`` expects.
-
-    Mirrors how the engine builds it at executor entry
-    (``weevr.engine.executor._validate_incremental``), so the CLI reports the
-    same diagnostics the engine would raise on.
-    """
-    load_raw: dict[str, Any] = {"mode": thread.load.mode if thread.load else "full"}
-    if thread.load is not None:
-        load_raw["watermark_inclusive"] = thread.load.watermark_inclusive
-        if thread.load.watermark_column is not None:
-            load_raw["watermark_column"] = thread.load.watermark_column
-        if thread.load.cdc is not None:
-            load_raw["cdc"] = thread.load.cdc.model_dump()
-    raw: dict[str, Any] = {"load": load_raw}
-    if thread.write is not None:
-        raw["write"] = {"mode": thread.write.mode}
-    return raw
-
-
 def check_resolved(path: Path, *, project_root: Path | None = None) -> list[ValidationIssue]:
-    """Run the engine's plan-time and execution-entry checks on a weave or loom.
+    """Report a weave or loom's load warnings and the engine's plan-time checks.
 
     Call this only for files that already passed :func:`validate_file`; a file
     that fails to load here returns no issues, since that failure is already
@@ -51,48 +27,29 @@ def check_resolved(path: Path, *, project_root: Path | None = None) -> list[Vali
 
     Args:
         path: The ``.weave`` or ``.loom`` file.
-        project_root: The ``.weevr`` project directory.
+        project_root: The project root.
 
     Returns:
-        Issues attributed to the thread or weave file they concern, or to
-        ``path`` for inline definitions and load warnings.
+        Issues on the file the thread or weave they concern is written in,
+        or on ``path`` when that can't be told.
     """
     try:
         loaded = load_resolved(path, project_root=project_root)
     except LOAD_FAILURES:
         return []
 
-    root = project_root if project_root is not None else path.parent
     loaded_file = display_path(path, project_root)
+    weave_paths = weave_files(loaded, project_root=project_root)
+    by_node = node_files(loaded, project_root=project_root)
 
-    def file_for(qualified_key: str | None, fallback: str) -> str:
-        # Children loaded from a file carry their project-relative path as the
-        # qualified key; inline definitions carry only their name.
-        if qualified_key and Path(qualified_key).suffix in TYPED_EXTENSIONS:
-            candidate = root / normalize_ref(qualified_key)
-            if candidate.is_file():
-                return display_path(candidate, project_root)
-        return fallback
-
+    # weevr-core names the thread or weave a load warning is about, but not
+    # always its file; report it on the file that config is written in.
     issues: list[ValidationIssue] = [
-        issue_from_diagnostic(d, fallback=loaded_file, project_root=project_root)
+        issue_from_diagnostic(
+            d, fallback=by_node.get(d.node or "", loaded_file), project_root=project_root
+        )
         for d in loaded.diagnostics
     ]
-
-    weave_paths = weave_files(loaded, project_root=project_root)
-
-    for weave_name, threads in loaded.resolved_threads.items():
-        weave_file = weave_paths.get(weave_name, loaded_file)
-        for thread in threads.values():
-            if thread.load is None or thread.load.mode == "full":
-                continue
-            thread_file = file_for(thread.qualified_key, weave_file)
-            for diagnostic in incremental_config_diagnostics(_incremental_input(thread)):
-                issues.append(
-                    issue_from_diagnostic(
-                        diagnostic, fallback=thread_file, project_root=project_root
-                    )
-                )
 
     for plan_issue in loaded.validate_plans():
         weave_file = weave_paths.get(plan_issue.weave_name, loaded_file)

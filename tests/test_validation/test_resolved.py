@@ -7,7 +7,12 @@ from pathlib import Path
 from weevr.model import Thread
 
 from tests.helpers import write_doc, write_weevr_yaml
-from weevr_cli.validation.resolved import load_resolved, own_weave_files, weave_files
+from weevr_cli.validation.resolved import (
+    load_resolved,
+    node_files,
+    own_weave_files,
+    weave_files,
+)
 
 _THREAD = 'config_version: "2.0"\nsources: {main: {type: delta, alias: silver.raw}}\n'
 
@@ -67,3 +72,24 @@ def test_thread_config_has_no_weaves(tmp_path: Path) -> None:
     loaded = load_resolved(root / "s" / "a.thread", project_root=root)
     assert weave_files(loaded, project_root=root) == {}
     assert own_weave_files(loaded, project_root=root) == {}
+
+
+def test_node_files_names_each_config_once(tmp_path: Path) -> None:
+    root = _project(tmp_path)
+    loaded = load_resolved(root / "w" / "own.weave", project_root=root)
+    assert node_files(loaded, project_root=root) == {"own": "w/own.weave", "a": "s/a.thread"}
+
+
+def test_node_files_drops_a_name_used_by_two_files(tmp_path: Path) -> None:
+    root = _project(tmp_path)
+    write_doc(root / "t" / "a.thread", _THREAD + "target: {alias: silver.other}\n")
+    write_doc(root / "w" / "two.weave", 'config_version: "2.0"\nthreads:\n  - ref: t/a.thread\n')
+    write_doc(
+        root / "daily.loom",
+        'config_version: "2.0"\nweaves:\n  - ref: w/own.weave\n  - ref: w/two.weave\n',
+    )
+    loaded = load_resolved(root / "daily.loom", project_root=root)
+    files = node_files(loaded, project_root=root)
+    assert "a" not in files
+    assert files["own"] == "w/own.weave"
+    assert files["two"] == "w/two.weave"
