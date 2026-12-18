@@ -93,3 +93,9 @@ the weave defines. The weave is valid in that loom but fails on its own (weevr-c
 
 `file-not-loadable` · error. weevr-core could not load the file and gave no diagnostic for it,
 for example an internal error while reading it. The message has the details.
+
+
+### CLI104
+
+`unused-param` · warning. A value given with `--param` that no checked file declares or uses,
+often a misspelled name. The message names the param, never its value.

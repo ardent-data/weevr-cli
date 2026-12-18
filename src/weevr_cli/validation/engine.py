@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any
@@ -14,7 +14,12 @@ from weevr.diagnostics import Diagnostic
 from weevr.errors import WeevError
 
 from weevr_cli.validation.codes import cli_issue
-from weevr_cli.validation.params import MISSING_VALUE_CODES, MissingValues, manifest_for
+from weevr_cli.validation.params import (
+    MISSING_VALUE_CODES,
+    MissingValues,
+    manifest_for,
+    param_names,
+)
 from weevr_cli.validation.results import Severity, ValidationIssue
 
 # There is no Fabric runtime on a workstation or CI runner, so ${fabric.x}
@@ -142,10 +147,12 @@ class FileCheck:
         values: The runtime params the file loaded with: ``--param`` values it
             uses plus placeholders for params with no value. ``None`` when the
             file didn't load.
+        used: The names in ``params`` the file declares or uses.
     """
 
     issues: list[ValidationIssue]
     values: dict[str, Any] | None
+    used: set[str] = field(default_factory=set)
 
 
 def _load(path: Path, project_root: Path | None, values: dict[str, Any]) -> None:
@@ -171,13 +178,21 @@ def check_file(
         path: The ``.thread``, ``.weave``, ``.loom``, or ``.warp`` file.
         project_root: The project root. References resolve against it;
             without one they resolve against the file's directory.
-        params: Param values to load with.
+        params: Param values given for the run; each goes to the load only
+            if the file names it.
 
     Returns:
-        The issues found, and the values the file loaded with.
+        The issues found, the values the file loaded with, and which given
+        params it used.
     """
-    missing = MissingValues(values=dict(params or {}))
     manifest = None
+    used: set[str] = set()
+    if params:
+        # A value goes only to files that name it: weevr-core warns about a
+        # runtime param a load doesn't use.
+        manifest = manifest_for(path, project_root)
+        used = set(params) & param_names(path, manifest)
+    missing = MissingValues(values={name: params[name] for name in used} if params else {})
     fallback = display_path(path, project_root)
     while True:
         try:
@@ -192,12 +207,13 @@ def check_file(
                     _missing_issues(missing, fallback, project_root)
                     + _issues_from_exception(exc, path, project_root),
                     None,
+                    used,
                 )
         except LOAD_FAILURES as exc:
             message = f"Cannot load file: {type(exc).__name__}: {exc}"
-            return FileCheck([cli_issue("CLI103", message, fallback)], None)
+            return FileCheck([cli_issue("CLI103", message, fallback)], None, used)
         else:
-            return FileCheck(_missing_issues(missing, fallback, project_root), missing.values)
+            return FileCheck(_missing_issues(missing, fallback, project_root), missing.values, used)
 
 
 def _missing_issues(

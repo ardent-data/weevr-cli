@@ -1422,3 +1422,71 @@ def test_strict_makes_template_param_warnings_errors(
     data = _json_validate(["s/tpl.thread", "--strict"])
     assert [(i["severity"], i["code"]) for i in data["issues"]] == [("error", "P110")]
     assert data["exit_code"] == 1
+
+
+def test_param_values_replace_placeholders(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project_with_required_params(tmp_path)
+    (project / "s" / "bare.thread").unlink()
+    (project / "s" / "b.thread").unlink()
+    write_doc(project / "w.weave", 'config_version: "2.0"\nthreads:\n  - ref: s/a.thread\n')
+    monkeypatch.chdir(project)
+    result = runner.invoke(
+        app, ["--json", "validate", "--param", "region=eu", "--param", "batch=7"]
+    )
+    assert json.loads(result.output)["issues"] == []
+    assert result.exit_code == 0
+
+
+def test_param_value_of_wrong_type_is_an_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project_with_required_params(tmp_path)
+    monkeypatch.chdir(project)
+    result = runner.invoke(
+        app, ["--json", "validate", "--param", "region=eu", "--param", "batch=abc"]
+    )
+    codes = {(i["severity"], i["code"]) for i in json.loads(result.output)["issues"]}
+    assert ("error", "P102") in codes
+    assert result.exit_code == 1
+
+
+def test_unused_param_is_reported_once_and_never_shows_values(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project_with_required_params(tmp_path)
+    monkeypatch.chdir(project)
+    args = ["validate", "--param", "region=eu", "--param", "batch=7"]
+    args += ["--param", "typo=s3cr3t-value", "--param", "token=an0ther-s3cr3t"]
+    text = runner.invoke(app, args)
+    data = runner.invoke(app, ["--json", *args])
+    issues = json.loads(data.output)["issues"]
+    unused = sorted((i["code"], i["file"]) for i in issues if i["code"] == "CLI104")
+    assert unused == [("CLI104", "weevr.yaml"), ("CLI104", "weevr.yaml")]
+    assert not any(i["code"] == "P121" for i in issues)
+    for output in (text.output, data.output):
+        assert "s3cr3t-value" not in output
+        assert "an0ther-s3cr3t" not in output
+        assert "typo" in output
+
+
+def test_param_without_equals_is_a_usage_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(tmp_path, {"a.thread": _THREAD})
+    monkeypatch.chdir(project)
+    result = runner.invoke(app, ["validate", "--param", "novalue"])
+    assert result.exit_code == 2
+
+
+def test_unused_param_on_an_explicit_file_names_that_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(tmp_path, {"a.thread": _THREAD})
+    monkeypatch.chdir(project)
+    data = _json_validate(["a.thread", "--param", "nope=1"])
+    assert [(i["code"], i["file"]) for i in data["issues"]] == [("CLI104", "a.thread")]
+
+
+def test_deploy_has_no_param_option() -> None:
+    result = runner.invoke(app, ["deploy", "--help"])
+    assert "--param " not in result.output

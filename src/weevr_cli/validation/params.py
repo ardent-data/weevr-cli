@@ -136,6 +136,38 @@ def _param_name(diagnostic: Diagnostic) -> str | None:
     return None
 
 
+def parse_param_args(args: list[str]) -> dict[str, str]:
+    """Turn ``NAME=VALUE`` arguments into a dict; the last value of a name wins.
+
+    Raises:
+        ValueError: For an argument without ``=`` or with an empty name.
+    """
+    values: dict[str, str] = {}
+    for arg in args:
+        name, sep, value = arg.partition("=")
+        if not sep or not name.strip():
+            raise ValueError(f"expected NAME=VALUE, got '{arg}'")
+        values[name.strip()] = value
+    return values
+
+
+def param_names(path: Path, manifest: ParamManifest | None) -> set[str]:
+    """Every param a file declares, needs from its invoker, or uses undeclared.
+
+    A project document has an empty manifest, so its own ``params:`` block is
+    read instead.
+    """
+    names: set[str] = set()
+    if manifest is not None:
+        names.update(p.name for p in manifest.declared)
+        names.update(manifest.invoker_required)
+        names.update(manifest.undeclared_used)
+    found = _node_at(_compose(path), "/params")
+    if found is not None and isinstance(found[0], yaml.MappingNode):
+        names.update(str(key.value) for key, _ in found[0].value)
+    return names
+
+
 def manifest_for(path: Path, project_root: Path | None) -> ParamManifest | None:
     """The file's param manifest, or ``None`` when weevr-core can't build one."""
     try:

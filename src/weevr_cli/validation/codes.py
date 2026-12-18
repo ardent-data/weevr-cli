@@ -51,6 +51,12 @@ CLI_CODES: dict[str, CliCode] = {
             "error",
             "weevr-core could not load the file and reported no diagnostic for it.",
         ),
+        CliCode(
+            "CLI104",
+            "unused-param",
+            "warning",
+            "A value given with --param that no checked file declares or uses.",
+        ),
     )
 }
 

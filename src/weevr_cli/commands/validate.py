@@ -155,18 +155,38 @@ def _render_rich(result: ValidationResult, state: AppState) -> None:
     )
 
 
+def _unused_params(
+    names: set[str], target_path: Path | None, project_root: Path | None
+) -> list[ValidationIssue]:
+    """One ``CLI104`` per ``--param`` name no checked file declares or uses."""
+    if target_path is None and project_root is not None:
+        file = "weevr.yaml"
+    else:
+        file = display_path(target_path or Path.cwd(), project_root)
+    return [
+        cli_issue(
+            "CLI104",
+            f"Param '{name}' was given with --param, but no checked file declares or uses it",
+            file,
+        )
+        for name in sorted(names)
+    ]
+
+
 def run_validate(
     path: str | None,
     *,
     strict: bool,
     project_root: Path | None,
     state: AppState,
+    params: dict[str, str] | None = None,
 ) -> None:
     """Execute the validate command.
 
     Args:
         path: Optional file or directory to validate.
         strict: Whether to treat warnings as errors.
+        params: Param values from ``--param``; values are never printed.
         project_root: The project root, or None when validating an explicit
             path outside any project.
         state: Application state.
@@ -238,8 +258,10 @@ def run_validate(
         else None
     )
 
+    used_params: set[str] = set()
     for file_path, kind in files_to_check:
-        check = check_file(file_path, project_root=project_root)
+        check = check_file(file_path, project_root=project_root, params=params)
+        used_params |= check.used
         file_issues = check.issues
         if looms is not None and project_root is not None and kind == "weave":
             file_issues = _loom_supplied_column_sets(file_issues, file_path, project_root, looms)
@@ -270,6 +292,9 @@ def run_validate(
                 if kind in ("thread", "weave"):
                     candidates.append(rel)
         all_issues.extend(find_orphans(parsed, candidates))
+
+    if params:
+        all_issues.extend(_unused_params(set(params) - used_params, target_path, project_root))
 
     result = ValidationResult(
         issues=dedupe_issues(all_issues),

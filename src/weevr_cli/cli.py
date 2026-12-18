@@ -181,10 +181,21 @@ def validate(
     ctx: typer.Context,
     path: str | None = typer.Argument(None, help="File or directory to validate."),
     strict: bool = typer.Option(False, "--strict", help="Treat warnings as errors."),
+    param: list[str] = typer.Option(  # noqa: B008
+        [],
+        "--param",
+        metavar="NAME=VALUE",
+        help="Value for a param (repeatable). Params with no value get a placeholder.",
+    ),
 ) -> None:
     """Validate project files against schemas and check reference integrity."""
     from weevr_cli.commands.validate import run_validate
+    from weevr_cli.validation.params import parse_param_args
 
+    try:
+        params = parse_param_args(param)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc), param_hint="--param") from exc
     state: AppState = ctx.obj
     # A file or folder named explicitly can be validated outside any project.
     if path is None:
@@ -194,7 +205,7 @@ def validate(
     else:
         project_root = state.project.path if isinstance(state.project, Root) else None
     try:
-        run_validate(path, strict=strict, state=state, project_root=project_root)
+        run_validate(path, strict=strict, state=state, project_root=project_root, params=params)
     except SystemExit as exc:
         raise typer.Exit(code=int(exc.code) if exc.code is not None else 1) from exc
 
