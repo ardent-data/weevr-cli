@@ -1,0 +1,157 @@
+"""Migrating one document: the rules that apply, the self-check, the result."""
+
+from __future__ import annotations
+
+import copy
+from dataclasses import dataclass, field
+from pathlib import PurePosixPath
+from typing import Any, Literal
+
+import yaml
+
+from weevr_cli.migrate.detect import KIND_BY_SUFFIX, Parsed, block_root, detect_kind
+from weevr_cli.migrate.lines import Edits, Text
+from weevr_cli.migrate.verify import verify
+from weevr_cli.validation.codes import cli_issue
+from weevr_cli.validation.results import ValidationIssue
+
+Status = Literal["migrated", "unchanged", "left_v1"]
+
+LEFT_V1_HINT = (
+    "Convert this file by hand (see weevr's migration rules), or rewrite the part named "
+    "in block style and run weevr migrate again."
+)
+
+
+@dataclass(frozen=True)
+class DocumentResult:
+    """What migrating one file gave.
+
+    Attributes:
+        path: Project-relative path.
+        status: ``migrated`` (``output`` holds the new text), ``unchanged``
+            (not a v1 document, or one migrate can't place), or ``left_v1``
+            (a v1 document the rules couldn't convert safely).
+        output: The migrated text; None unless migrated.
+        rules: The rule numbers that changed the document.
+        issues: CLI issues about the file.
+    """
+
+    path: str
+    status: Status
+    output: str | None
+    rules: tuple[int, ...] = ()
+    issues: list[ValidationIssue] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class Problem:
+    """Why a document can't be converted, and where."""
+
+    reason: str
+    line: int | None = None
+
+
+@dataclass
+class Draft:
+    """A v1 document while the rules run on it.
+
+    Every rule reads the original (``text``, ``parsed``), records line edits,
+    and applies its change to ``expected`` (the data the output must parse to).
+    """
+
+    path: str
+    kind: str
+    text: Text
+    parsed: Parsed
+    edits: Edits = field(default_factory=Edits)
+    expected: Any = None
+    rules: set[int] = field(default_factory=set)
+    issues: list[ValidationIssue] = field(default_factory=list)
+    problems: list[Problem] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        """Start ``expected`` as a copy of the original data."""
+        if self.expected is None:
+            self.expected = copy.deepcopy(self.parsed.data)
+
+    def leave(self, reason: str, node: yaml.Node | None = None) -> None:
+        """Record why the document has to stay as it is."""
+        self.problems.append(Problem(reason, node.start_mark.line + 1 if node else None))
+
+    def replace_value(self, node: yaml.Node, new: str) -> bool:
+        """Replace a one-line scalar's text in place; False (and a problem) otherwise."""
+        start, end = node.start_mark, node.end_mark
+        if start.line != end.line:
+            self.leave("a value the rules edit spans more than one line", node)
+            return False
+        body = self.text.lines[start.line].body
+        try:
+            self.edits.replace(start.line, body[: start.column] + new + body[end.column :])
+        except ValueError:
+            self.leave("two rules edit the same line", node)
+            return False
+        return True
+
+
+def migrate_document(path: str, raw: str) -> DocumentResult:
+    """Apply the rules that need only the document itself.
+
+    Args:
+        path: Project-relative path (its extension can name the kind).
+        raw: The file's text.
+
+    Returns:
+        The result; the caller writes ``output`` when the status is ``migrated``.
+    """
+    from weevr_cli.migrate import envelope
+
+    text = Text.parse(raw)
+    parsed = Parsed.of(text)
+    typed = PurePosixPath(path).suffix.lower() in KIND_BY_SUFFIX
+    if parsed is None:
+        if typed:
+            return left_as_v1(path, [Problem("the file doesn't parse as YAML")])
+        return DocumentResult(path, "unchanged", None)
+    if not parsed.is_v1:
+        return DocumentResult(path, "unchanged", None)
+    kind = detect_kind(path, parsed)
+    if kind is None:
+        issue = cli_issue(
+            "CLI207",
+            "A weevr 1.x document whose kind can't be told from its root keys; left as it is",
+            path,
+            hint="Add a kind: line (thread, weave, loom, warp or params), or remove the file.",
+        )
+        return DocumentResult(path, "unchanged", None, issues=[issue])
+    if text.unusual_breaks:
+        return left_as_v1(path, [Problem("it holds a line break other than \\n, \\r\\n or \\r")])
+    if not block_root(parsed):
+        reason = "its root is not a block mapping at column 0 (flow style, JSON, or indented)"
+        return left_as_v1(path, [Problem(reason)])
+
+    draft = Draft(path, kind, text, parsed)
+    envelope.apply(draft)
+    if draft.problems:
+        return left_as_v1(path, draft.problems)
+    output = draft.edits.apply(text)
+    reason = verify(output, draft.expected)
+    if reason is not None:
+        return left_as_v1(path, [Problem(reason)])
+    return DocumentResult(
+        path, "migrated", output.render(), tuple(sorted(draft.rules)), draft.issues
+    )
+
+
+def left_as_v1(path: str, problems: list[Problem]) -> DocumentResult:
+    """The result for a v1 document that stays as it is, with its CLI201 issue."""
+    first = next((p.line for p in problems if p.line is not None), None)
+    reasons = "; ".join(dict.fromkeys(p.reason for p in problems))
+    issue = cli_issue(
+        "CLI201",
+        f"Left as a weevr 1.x document: {reasons}",
+        path,
+        line=first,
+        hint=LEFT_V1_HINT,
+    )
+    return DocumentResult(path, "left_v1", None, issues=[issue])

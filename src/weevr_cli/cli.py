@@ -322,5 +322,24 @@ def list_cmd(
         raise typer.Exit(code=int(exc.code) if exc.code is not None else 1) from exc
 
 
+@app.command(name="migrate")
+def migrate_cmd(
+    ctx: typer.Context,
+    path: Path | None = typer.Argument(  # noqa: B008
+        None,
+        help="The weevr 1.x project folder. Default: the one the current folder is in.",
+        show_default=False,
+    ),
+) -> None:
+    """Convert a weevr 1.x project to weevr 2.0, in place."""
+    from weevr_cli.commands.migrate import fail, resolve_target, run_migrate
+
+    state: AppState = ctx.obj
+    target = resolve_target(path, state.project)
+    if isinstance(target, tuple):
+        raise typer.Exit(code=fail(*target, state=state))
+    raise typer.Exit(code=run_migrate(target, state=state))
+
+
 app.add_typer(plugins_app, name="plugins")
 discover_and_mount_plugins(app)

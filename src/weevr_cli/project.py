@@ -18,7 +18,7 @@ PROJECT_FILE = "weevr.yaml"
 V1_PROJECT_MESSAGE = (
     "This is a weevr 1.x project (a .weevr folder with .weevr/cli.yaml and no weevr.yaml). "
     "weevr-cli 3.0 works with weevr 2.0 projects, rooted at a folder holding weevr.yaml. "
-    "Run 'weevr migrate' (coming in a later 3.0 alpha) to convert it, or keep using "
+    "Run 'weevr migrate' to convert it (preview first with 'weevr migrate --diff'), or keep using "
     'weevr-cli 2.0.x for now: pip install "weevr-cli<3".'
 )
 

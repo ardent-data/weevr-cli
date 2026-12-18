@@ -106,3 +106,23 @@ for example an internal error while reading it. The message has the details.
 
 `unused-param` · warning. A value given with `--param` that no checked file declares or uses,
 often a misspelled name. The message names the param, never its value.
+
+### CLI201
+
+`left-as-version-one` · error. `weevr migrate` found a weevr 1.x document it could not convert safely, so
+the file is left exactly as it was. The message says why: for example a root written in flow
+style (`{...}`) or JSON, a key the rules edit written in quotes, or a `config_version` somewhere
+the rules don't update. weevr 2 won't load the file until it is converted by hand; the hint
+says what to change. `migrate` exits 1 while any document is left as v1.
+
+### CLI206
+
+`root-type-param` · warning. A migrated document has a root `type:` whose value names no
+document kind, so migrate kept it (in a params file it is an ordinary parameter). weevr 2
+rejects a root `type` key in every kind: rename it.
+
+### CLI207
+
+`undetected-yaml` · warning. A `.yaml` or `.yml` file is a weevr 1.x document, but its root
+keys don't say which kind it is, so migrate left it as it was. weevr 1.x couldn't load it
+either; add a `kind:` or remove the file.
