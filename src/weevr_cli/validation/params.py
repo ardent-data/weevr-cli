@@ -10,6 +10,7 @@ place, the way it already does for ``${fabric.*}`` references.
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 from collections.abc import Iterator
@@ -183,15 +184,28 @@ VALUE_MASK = "<value>"
 _MIN_MASKED_LENGTH = 3
 
 
+def _forms(value: str) -> set[str]:
+    """``value`` as written and as ``repr`` and JSON would escape it, unquoted."""
+    return {
+        value,
+        repr(value)[1:-1],
+        json.dumps(value)[1:-1],
+        json.dumps(value, ensure_ascii=False)[1:-1],
+    }
+
+
 def mask_values(issues: list[ValidationIssue], params: dict[str, str]) -> list[ValidationIssue]:
     """Replace every ``--param`` value in issue messages and hints.
 
-    weevr-core quotes a bad value in some messages (``P103``), and a plan
-    check can name an alias built from one. Longer values are replaced
-    first, so a value that contains another is masked whole.
+    weevr-core quotes a bad value in some messages (``P103``, with ``repr``),
+    and a plan check can name an alias built from one. Each value is masked
+    as written and in its escaped forms. Longer text is replaced first, so a
+    value that contains another is masked whole.
     """
     values = sorted(
-        {v for v in params.values() if len(v) >= _MIN_MASKED_LENGTH}, key=len, reverse=True
+        {form for v in params.values() if len(v) >= _MIN_MASKED_LENGTH for form in _forms(v)},
+        key=len,
+        reverse=True,
     )
     if not values:
         return issues

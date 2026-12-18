@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from pathlib import Path
 
@@ -266,3 +267,12 @@ def test_cache_is_dropped_after_the_check(tmp_path: Path) -> None:
     path = write_doc(root / "t.thread", _TEMPLATE)
     check_file(path, project_root=root)
     assert params._PARSED.get() is None
+
+
+@pytest.mark.parametrize(
+    "value", ["SEC\\RET", "SEC\tRET", "SECRET\n", "abc\x01def", "SEC\"it's", "naïve-sêcret"]
+)
+def test_mask_values_hides_escaped_forms(value: str) -> None:
+    issue = ValidationIssue("error", f"repr {value!r} json {json.dumps(value)} raw {value}", "f")
+    (masked,) = mask_values([issue], {"d": value})
+    assert masked.message == "repr '<value>' json \"<value>\" raw <value>"

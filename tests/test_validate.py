@@ -1608,14 +1608,15 @@ def test_bad_param_value_is_masked_in_output(
         },
     )
     monkeypatch.chdir(project)
-    args = ["validate", "t.thread", "--param", "d=SECRETDATE"]
-    text = runner.invoke(app, args, terminal_width=200)
-    data = runner.invoke(app, ["--json", *args])
-    issues = json.loads(data.output)["issues"]
-    assert [i["code"] for i in issues] == ["P103"]
-    assert "<value>" in issues[0]["message"]
-    for output in (text.output, data.output):
-        assert "SECRETDATE" not in output
+    for value in ("SECRETDATE", "SEC\\RET", "SEC\tRET", "SEC\"it's"):
+        args = ["validate", "t.thread", "--param", f"d={value}"]
+        text = runner.invoke(app, args, terminal_width=200)
+        data = runner.invoke(app, ["--json", *args])
+        issues = json.loads(data.output)["issues"]
+        assert [i["code"] for i in issues] == ["P103"]
+        assert "<value>" in issues[0]["message"]
+        for output in (text.output, data.output):
+            assert "SEC" not in output
 
 
 def test_param_is_not_called_unused_when_a_file_cannot_be_read(
