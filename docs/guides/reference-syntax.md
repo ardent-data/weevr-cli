@@ -185,7 +185,8 @@ weevr validate --param region=eu --param run_date=2024-01-01
 
 Each value is checked against the param's declared type. A value goes only to
 the files that declare or use that param; a name nothing uses is reported as
-`CLI104`, which usually means a typo. Values never appear in the output.
+`CLI104`, which usually means a typo. A value a message would quote is shown
+as `<value>` (values of three characters or more).
 
 `weevr list --format params` shows every param, its type and default, and the
 file it's declared in. Use `--strict` in CI to treat the missing-value

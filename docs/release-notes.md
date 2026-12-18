@@ -14,7 +14,8 @@
   report errors that were hidden. Template threads whose params a weave supplies are
   checked the same way, and `list --format dag` plans these projects too.
 - **`validate --param NAME=VALUE`.** Gives a param a value for the check. A name no
-  checked file uses is reported as `CLI104`; values are never printed.
+  checked file uses is reported as `CLI104`. A value is shown as `<value>` wherever a
+  message would include it.
 - **`list --format params`.** Lists the params each thread, weave and loom takes, with
   type, default, where each is declared, and which ones a caller must supply.
 
