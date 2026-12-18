@@ -79,8 +79,9 @@ UUID) and `name`. The name comes from the folder name, made safe for use as a sc
 
 !!! warning "weevr 1.x projects"
     A weevr 1.x project (a `.weevr` folder with `.weevr/cli.yaml` and no `weevr.yaml`) is
-    not a weevr 2.0 project. weevr-cli 3.0 stops on it with the error code `v1_project`. Keep
-    using weevr-cli 2.0.x for it until `weevr migrate` is available.
+    not a weevr 2.0 project. weevr-cli 3.0 stops on it with the error code `v1_project`.
+    Convert it with `weevr migrate` (see [Migrating from weevr 1.x](guides/migrating-from-v1.md)),
+    or keep using weevr-cli 2.0.x for it.
 
 Move into the project:
 

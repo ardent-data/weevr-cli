@@ -2,6 +2,14 @@
 
 ## 3.0.0-alpha.3 (pre-release)
 
+- **`weevr migrate` converts a weevr 1.x project to weevr 2.0.** It rewrites the project in
+  place following weevr's migration rules, line by line, so comments, key order and quoting
+  stay and the change reviews as a small diff. `--diff` previews, `--check` exits 1 while
+  anything is left to migrate, and it writes only in a git work tree with nothing
+  uncommitted unless you pass `--force`. The report lists each reference it gave a
+  namespace and each document it left as 1.x (codes `CLI201`–`CLI207`); it exits 1 when a
+  document was left as 1.x. A weevr 1.x project's `v1_project` error now points to it. See
+  [Migrating from weevr 1.x](guides/migrating-from-v1.md).
 - **Load warnings land on the file that holds the thread.** `validate` reports a warning
   about one thread, such as `C484` (inclusive watermark with `write.mode: append`) or
   `C491` (thread-level `execution:`), once, on that thread's file. Before, `C484` also

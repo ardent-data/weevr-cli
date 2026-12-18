@@ -51,8 +51,8 @@ backslash is taken literally, so the file is not found.
 weevr 1.x let a loom name a weave (`- staging` or `- name: curated`) and
 resolved it to `{name}.weave`. weevr 2.0 loads nothing by naming convention:
 a loom entry is either a `ref:` or an inline weave body, and a bare name fails
-at load (`C313`). Write `ref: staging.weave` instead; `weevr migrate` will
-rewrite these entries when it ships.
+at load (`C313`). Write `ref: staging.weave` instead; `weevr migrate` rewrites
+these entries when `{name}.weave` is at the project root (see [Migrating from weevr 1.x](migrating-from-v1.md)).
 
 In a weave, a thread entry with only a `name` is an inline thread definition,
 not a reference to `{name}.thread`.

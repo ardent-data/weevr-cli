@@ -31,6 +31,16 @@ weevr list --format params
 weevr --json list --format params
 ```
 
+`weevr migrate` converts a weevr 1.x project to weevr 2.0 in place; see
+[Migrating from weevr 1.x](../guides/migrating-from-v1.md) for the workflow and the report:
+
+```bash
+weevr migrate --diff                    # print the changes, write nothing
+weevr migrate                           # rewrite the project you are in
+weevr migrate --check                   # exit 1 while anything is left to migrate
+weevr migrate path/to/old.weevr --force # write even outside git or with uncommitted changes
+```
+
 ::: mkdocs-click
     :module: weevr_cli._cli_click
     :command: click_app
