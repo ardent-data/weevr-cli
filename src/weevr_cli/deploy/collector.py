@@ -49,7 +49,7 @@ def collect_local_files(
     Args:
         project_root: Root directory of the weevr project.
         ignore_spec: Compiled ignore patterns (typically from
-            ``weevr_cli.ignore.load_combined_ignore(include_deploy=True)``).
+            ``weevr_cli.ignore.load_combined_ignore``).
         selective_paths: If provided, only include files matching these
             relative paths or directories. Paths are relative to project root.
 

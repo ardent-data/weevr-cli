@@ -4,6 +4,7 @@ from importlib.metadata import EntryPoint
 from types import ModuleType
 from unittest.mock import MagicMock, patch
 
+import click
 import typer
 
 from weevr_cli.plugins import PluginMetadata
@@ -38,6 +39,13 @@ def _mock_entry_point(
     else:
         ep.load.return_value = load_return
     return ep
+
+
+def _defined_in_weevr_cli(cmd: click.Command) -> bool:
+    """Whether a command, or any command in a group, comes from weevr_cli itself."""
+    if isinstance(cmd, click.Group):
+        return any(_defined_in_weevr_cli(sub) for sub in cmd.commands.values())
+    return cmd.callback is not None and cmd.callback.__module__.startswith("weevr_cli.")
 
 
 def _make_module_with_app(
@@ -187,9 +195,19 @@ class TestNameCollision:
         assert collision is False
         assert msg is None
 
-    def test_reserved_names_includes_builtins(self) -> None:
-        expected = {"init", "new", "validate", "deploy", "status", "list", "schema", "plugins"}
-        assert expected.issubset(RESERVED_NAMES)
+    def test_reserved_names_are_the_builtin_commands(self) -> None:
+        from weevr_cli.cli import app
+
+        root = typer.main.get_command(app)
+        assert isinstance(root, click.Group)
+        # Installed plugins are mounted on the same app; count only weevr's own commands.
+        builtins = {name for name, cmd in root.commands.items() if _defined_in_weevr_cli(cmd)}
+        assert builtins == RESERVED_NAMES
+
+    def test_schema_is_not_reserved(self) -> None:
+        collision, msg = check_name_collision("schema", RESERVED_NAMES, set())
+        assert collision is False
+        assert msg is None
 
 
 class TestLoadAndValidatePlugin:
@@ -201,6 +219,13 @@ class TestLoadAndValidatePlugin:
         assert record.status == "skipped"
         assert "99.0.0" in (record.error_message or "")
         assert app is None
+
+    def test_plugin_named_schema_loads(self) -> None:
+        mod = _make_module_with_app()
+        ep = _mock_entry_point("schema", load_return=mod)
+        record, app = load_and_validate_plugin(ep, RESERVED_NAMES, set())
+        assert record.status == "loaded"
+        assert app is not None
 
     def test_builtin_collision_skips(self) -> None:
         mod = _make_module_with_app()

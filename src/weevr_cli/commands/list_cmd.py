@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from weevr_cli.ignore import (
-    deploy_ignore_deprecation_message,
+    deploy_ignore_notice,
     has_deploy_ignore,
     load_combined_ignore,
 )
@@ -31,8 +31,8 @@ def run_list(*, format: str, project_root: Path, state: AppState) -> None:
         SystemExit: On errors.
     """
     if has_deploy_ignore(project_root) and not state.json_mode:
-        state.console.print(f"[yellow]{deploy_ignore_deprecation_message()}[/yellow]")
-    ignore_spec = load_combined_ignore(project_root, include_deploy=False)
+        state.console.print(f"[yellow]{deploy_ignore_notice()}[/yellow]")
+    ignore_spec = load_combined_ignore(project_root)
     graph = build_dependency_graph(project_root, ignore_spec=ignore_spec)
 
     if len(graph.nodes) == 0:

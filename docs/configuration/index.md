@@ -74,18 +74,17 @@ default_target: dev
 
 When no `--target` flag is provided and no `default_target` is set, `weevr status` and `weevr deploy` exit with the error code `no_target`. Pass `--target`, set `default_target` in `cli.yaml`, or give the target with `--workspace-id` and `--lakehouse-id` (or `--lakehouse-name`).
 
-### Schema Settings (deprecated)
+### Schema Settings (removed)
 
-`schema.version` is ignored as of v2.0 and will be removed in v3.0. If your
-`cli.yaml` still has a `schema:` section, the CLI prints a one-time warning and
-otherwise ignores it. Validation now comes from the installed `weevr-core`
+The `schema:` section is no longer used. Validation comes from the installed `weevr-core`
 package; to validate against a newer weevr release, upgrade it:
 
 ```bash
 pip install --upgrade weevr-core
 ```
 
-You can delete the `schema:` section.
+A `cli.yaml` that still has a `schema:` section loads as before, and the section is
+ignored. You can delete it.
 
 ### Complete Example
 
@@ -167,10 +166,17 @@ If neither file exists, nothing is excluded.
 
 When you pass a specific file or directory to `weevr validate <path>`, the ignore filter is bypassed for that target. The reasoning: if you asked for a file by name, you meant it. The full-project scan (no path argument) honors the ignore filter.
 
-### `.weevr/deploy-ignore` (deprecated)
+### `.weevr/deploy-ignore` (removed)
 
-`.weevr/deploy-ignore` is the legacy deploy-only ignore file. It is still honored for its original purpose — its patterns continue to filter files for `weevr deploy` and `weevr status` during the deprecation window — but **it will be removed in v1.3.0**. Move its patterns into `.weevr/ignore` (or `.weevrignore`) and delete the old file.
+`.weevr/deploy-ignore` was a deploy-only ignore file. It is no longer read. While it
+exists, `weevr deploy` and `weevr status` refuse to run and exit 1 with the error code
+`deploy_ignore_removed`, so files it used to exclude are never uploaded without notice.
+They refuse before resolving the target or authenticating, also with `--dry-run`.
 
-When `.weevr/deploy-ignore` is present, every command that encounters a project root — `weevr validate`, `weevr list`, `weevr deploy`, and `weevr status` — prints a one-line deprecation warning to stderr directing you to migrate. `weevr validate` and `weevr list` emit the warning even though they do not apply the patterns themselves, so the notice surfaces regardless of which command you run first.
+To fix it, move the file's patterns into `.weevr/ignore` (or `.weevrignore`) and delete
+the file. Patterns there apply to every command, so `weevr validate` and `weevr list` skip
+those files too.
 
-The warning is suppressed in `--json` mode so machine-readable output remains clean for automation.
+`weevr validate` and `weevr list` print a one-line notice while the file exists, and their
+exit codes don't change. The notice is not printed in `--json` mode. The file itself is
+never uploaded.

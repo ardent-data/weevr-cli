@@ -360,10 +360,10 @@ def test_validate_ignores_deploy_ignore_patterns(
     assert "orphan.thread" in result.output.lower()
 
 
-def test_validate_warns_on_deprecated_deploy_ignore(
+def test_validate_notes_a_leftover_deploy_ignore(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Presence of .weevr/deploy-ignore prints a deprecation warning."""
+    """A leftover .weevr/deploy-ignore gets a notice; validate still passes."""
     project = _make_project(
         tmp_path,
         {
@@ -376,16 +376,16 @@ def test_validate_warns_on_deprecated_deploy_ignore(
     monkeypatch.chdir(project)
     result = runner.invoke(app, ["validate"])
     assert result.exit_code == 0
-    assert "deprecated" in result.output.lower()
-    assert "v1.3.0" in result.output
+    assert ".weevr/deploy-ignore" in result.output
+    assert "deploy" in result.output
 
 
-def test_validate_json_mode_suppresses_deprecation_warning(
+def test_validate_json_mode_suppresses_deploy_ignore_notice(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """In --json mode, the deprecation warning must not appear anywhere in output.
+    """In --json mode, the deploy-ignore notice must not appear anywhere in output.
 
-    The warning goes to a stderr-routed Rich Console that is ``quiet=True`` in
+    The notice goes to a stderr-routed Rich Console that is ``quiet=True`` in
     JSON mode, so it should never reach the user. This pins that guarantee.
     """
     project = _make_project(
@@ -401,8 +401,7 @@ def test_validate_json_mode_suppresses_deprecation_warning(
     result = runner.invoke(app, ["--json", "validate"])
     assert result.exit_code == 0
     # Merged stdout/stderr output must contain no warning text.
-    assert "deprecated" not in result.output.lower()
-    assert "v1.3.0" not in result.output
+    assert ".weevr/deploy-ignore" not in result.output
     # And the JSON payload itself must parse cleanly.
     payload = json.loads(result.output)
     assert isinstance(payload, dict)

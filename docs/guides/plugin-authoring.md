@@ -57,7 +57,7 @@ custom-name = "my_package.module"
 This makes `weevr custom-name` available. The module must have an `app` attribute that is a `typer.Typer` instance.
 
 !!! note
-    Plugin names cannot collide with built-in commands (`init`, `new`, `validate`, `deploy`, `status`, `list`, `schema`, `plugins`). Colliding plugins are skipped with a warning.
+    Plugin names cannot collide with built-in commands (`init`, `new`, `validate`, `deploy`, `status`, `list`, `migrate`, `plugins`). Colliding plugins are skipped with a warning.
 
 ## Plugin Metadata
 
