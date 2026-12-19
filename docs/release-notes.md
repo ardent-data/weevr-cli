@@ -1,5 +1,15 @@
 # Release Notes
 
+## 3.0.0-alpha.4 (pre-release)
+
+- **Threads no weave loads show their load warnings.** A thread that `validate` checks
+  without a weave or loom around it (an orphan, a thread you validate on its own, or one
+  whose weave fails to load) now reports its load warnings, such as `C483`, `C484` and
+  `C491`, on its file. Only the thread's own configuration warnings (`C` codes) show this
+  way; params and lookups it gets from a weave are not checked on a thread loaded alone.
+  Threads under a weave report their warnings once, as before. With `--strict`
+  these warnings are errors, so a project that passed `validate --strict` can now fail.
+
 ## 3.0.0-alpha.3 (pre-release)
 
 - **`weevr migrate` converts a weevr 1.x project to weevr 2.0.** It rewrites the project in

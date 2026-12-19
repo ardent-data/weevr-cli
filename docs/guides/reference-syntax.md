@@ -119,6 +119,12 @@ engine rejects at run time, such as `incremental_watermark` with
 watermark with `write.mode: append`, is a warning. Thread-level `execution:`
 blocks, which the engine does not apply, are a warning too.
 
+A thread that no weave or loom in the run loads, such as an orphan or a thread
+you validate on its own, is loaded by itself and reports these warnings (for
+example `C484` or `C491`) on its file. Loaded alone, it shows only its own
+configuration warnings: params and lookups it gets from a weave or loom are
+not checked there.
+
 After a weave or loom loads cleanly, `weevr validate` runs the checks the
 engine otherwise only runs when it plans the weave:
 
