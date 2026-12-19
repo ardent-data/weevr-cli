@@ -8,7 +8,7 @@ from weevr_cli.migrate.git_guard import guard
 from weevr_cli.migrate.project import WriteFailed, plan_migration, write_migration
 from weevr_cli.migrate.report import exit_code, render_report, report_json, unified_diff
 from weevr_cli.output import print_error, print_json
-from weevr_cli.project import NotFound, ProjectLocation, Root, V1Layout
+from weevr_cli.project import NotFound, ProjectLocation, Root, V1Layout, locate_project
 from weevr_cli.state import AppState
 
 NO_PROJECT_MESSAGE = (
@@ -20,6 +20,10 @@ NO_PROJECT_MESSAGE = (
 def resolve_target(path: Path | None, location: ProjectLocation) -> Path | tuple[str, str]:
     """The folder to migrate, or ``(message, code)`` when there is none.
 
+    A folder given inside a weevr 1.x layout stands for the whole layout, as
+    the current folder does when none is given; any other folder is taken as
+    the project root.
+
     Args:
         path: The folder given on the command line, if any.
         location: The project the current folder belongs to.
@@ -27,7 +31,9 @@ def resolve_target(path: Path | None, location: ProjectLocation) -> Path | tuple
     if path is not None:
         if not path.is_dir():
             return f"Not a folder: {path}", "not_a_folder"
-        return path.resolve()
+        folder = path.resolve()
+        found = locate_project(folder)
+        return found.path if isinstance(found, V1Layout) else folder
     if isinstance(location, V1Layout | Root):
         return location.path
     assert isinstance(location, NotFound)

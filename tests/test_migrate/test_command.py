@@ -43,6 +43,19 @@ def test_path_argument_names_the_folder(tmp_path: Path) -> None:
     assert (root / "weevr.yaml").exists()
 
 
+def test_path_inside_a_v1_layout_migrates_the_layout(tmp_path: Path) -> None:
+    root = _v1_project(tmp_path)
+    (root / "threads").mkdir()
+    (root / "threads" / "b.thread").write_text(_V1_THREAD, encoding="utf-8")
+
+    result = runner.invoke(app, ["migrate", str(root / "threads"), "--force"])
+
+    assert result.exit_code == 0, result.output
+    assert (root / "weevr.yaml").is_file()
+    assert not (root / "threads" / "weevr.yaml").exists()
+    assert (root / "a.thread").read_text(encoding="utf-8").startswith("kind: thread")
+
+
 def test_json_report(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     root = _v1_project(tmp_path)
     (root / "flow.thread").write_text('{config_version: "1.0"}\n', encoding="utf-8")
