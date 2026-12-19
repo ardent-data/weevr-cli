@@ -29,7 +29,12 @@ from weevr_cli.validation.loom_scope import LoomScope
 from weevr_cli.validation.orphans import find_orphans
 from weevr_cli.validation.params import mask_values
 from weevr_cli.validation.results import ValidationIssue, ValidationResult
-from weevr_cli.validation.semantic import check_resolved
+from weevr_cli.validation.semantic import check_resolved, check_resolved_tree
+
+
+def _is_thread_config_warning(issue: ValidationIssue) -> bool:
+    """Whether a thread's own load issue holds wherever the thread runs (a ``C`` warning)."""
+    return issue.severity == "warning" and (issue.code or "").startswith("C")
 
 
 def _find_weevr_files(
@@ -232,6 +237,13 @@ def run_validate(
     )
 
     used_params: set[str] = set()
+    # A thread's load warnings come with the load of a weave or loom that holds
+    # it; a thread no such load covered reports its own (worded differently by
+    # weevr-core, so the two would not merge as duplicates). Loaded alone, a
+    # thread also draws params and registry diagnostics that depend on the
+    # weave or loom it runs under, so only its config warnings are kept.
+    covered: set[str] = set()
+    lone_threads: list[tuple[Path, dict[str, Any]]] = []
     for file_path, kind in files_to_check:
         check = check_file(file_path, project_root=project_root, params=params)
         used_params |= check.used
@@ -243,8 +255,19 @@ def run_validate(
         # weaves and looms that loaded, with the values they loaded with.
         loaded = check.values is not None and not any(i.severity == "error" for i in file_issues)
         if loaded and kind in ("weave", "loom"):
+            resolved_issues, files = check_resolved_tree(
+                file_path, project_root=project_root, params=check.values
+            )
+            all_issues.extend(resolved_issues)
+            covered |= files
+        elif loaded and kind == "thread" and check.values is not None:
+            lone_threads.append((file_path, check.values))
+    for file_path, values in lone_threads:
+        if display_path(file_path, project_root) not in covered:
             all_issues.extend(
-                check_resolved(file_path, project_root=project_root, params=check.values)
+                issue
+                for issue in check_resolved(file_path, project_root=project_root, params=values)
+                if _is_thread_config_warning(issue)
             )
 
     # Orphan detection only in full-project mode (no target arg)

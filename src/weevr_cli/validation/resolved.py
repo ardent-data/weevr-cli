@@ -102,6 +102,13 @@ def _files_by_name(document: ResolvedDocument, project_root: Path | None) -> dic
     return files
 
 
+def tree_files(loaded: LoadedConfig, *, project_root: Path | None) -> frozenset[str]:
+    """Every file a node of the loaded tree is written in, the root's included."""
+    return frozenset(
+        file for files in _files_by_name(loaded.document, project_root).values() for file in files
+    )
+
+
 def node_files(loaded: LoadedConfig, *, project_root: Path | None) -> dict[str, str]:
     """The source file of each config in the tree whose name points to exactly one file.
 
