@@ -21,7 +21,7 @@ from weevr_cli.deploy.diff import compute_diff
 from weevr_cli.deploy.onelake import OneLakeClient
 from weevr_cli.deploy.target import TargetError, resolve_deploy_context
 from weevr_cli.ignore import (
-    deploy_ignore_deprecation_message,
+    deploy_ignore_refusal,
     has_deploy_ignore,
     load_combined_ignore,
 )
@@ -57,6 +57,15 @@ def run_status(
     Raises:
         SystemExit: On errors or when --exit-code is used with differences.
     """
+    if has_deploy_ignore(project_root):
+        print_error(
+            deploy_ignore_refusal(),
+            "deploy_ignore_removed",
+            json_mode=state.json_mode,
+            console=state.console,
+        )
+        raise SystemExit(1)
+
     config = state.config
 
     # 1. Resolve target and project root
@@ -82,9 +91,7 @@ def run_status(
         print_status_header(target, state.console)
 
     # 3. Collect local files
-    if has_deploy_ignore(project_root) and not state.json_mode:
-        state.console.print(f"[yellow]{deploy_ignore_deprecation_message()}[/yellow]")
-    ignore_spec = load_combined_ignore(project_root, include_deploy=True)
+    ignore_spec = load_combined_ignore(project_root)
     local_files = collect_local_files(project_root, ignore_spec)
 
     # 4. Authenticate and list remote files

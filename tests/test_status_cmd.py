@@ -366,3 +366,18 @@ class TestStatusWithoutCliYaml:
         result, _ = self._run(["status", *flags])
         assert result.exit_code == 1  # type: ignore[attr-defined]
         assert json.loads(result.output)["code"] == "config_invalid"  # type: ignore[attr-defined]
+
+
+class TestStatusDeployIgnore:
+    @pytest.mark.parametrize("args", [["status"], ["status", "--target", "missing"]])
+    def test_status_refuses_while_the_file_exists(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, args: list[str]
+    ) -> None:
+        proj = _setup_project(tmp_path)
+        (proj / ".weevr" / "deploy-ignore").write_text("weaves/\n")
+        monkeypatch.chdir(proj)
+        with patch("weevr_cli.commands.status.OneLakeClient") as mock_cls:
+            result = runner.invoke(app, ["--json", *args])
+        assert result.exit_code == 1
+        assert json.loads(result.stderr)["code"] == "deploy_ignore_removed"
+        mock_cls.assert_not_called()

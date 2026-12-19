@@ -251,6 +251,7 @@ class TestListEdgeCases:
         result = runner.invoke(app, ["list"])
         assert result.exit_code == 0
         assert "wip.thread" in result.output
+        assert ".weevr/deploy-ignore" in result.output
 
     def test_yaml_documents_listed_by_kind(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

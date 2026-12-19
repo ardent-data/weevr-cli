@@ -10,7 +10,7 @@ import yaml
 
 from weevr_cli.documents import find_documents, kind_from_extension
 from weevr_cli.ignore import (
-    deploy_ignore_deprecation_message,
+    deploy_ignore_notice,
     has_deploy_ignore,
     load_combined_ignore,
 )
@@ -195,9 +195,9 @@ def run_validate(
     # entirely: if the user named it on the command line, they meant it.
     ignore_spec: pathspec.PathSpec | None = None
     if project_root is not None and target_path is None:
-        ignore_spec = load_combined_ignore(project_root, include_deploy=False)
+        ignore_spec = load_combined_ignore(project_root)
         if has_deploy_ignore(project_root) and not state.json_mode:
-            state.console.print(f"[yellow]{deploy_ignore_deprecation_message()}[/yellow]")
+            state.console.print(f"[yellow]{deploy_ignore_notice()}[/yellow]")
 
     # Determine what to validate
     if target_path is not None and target_path.is_file():
@@ -229,9 +229,7 @@ def run_validate(
     # Every loom in the project, not only the ones being validated, may supply
     # column sets to a weave; ignored looms aren't deployed, so they don't.
     looms = (
-        LoomScope(
-            project_root, ignore_spec=load_combined_ignore(project_root, include_deploy=False)
-        )
+        LoomScope(project_root, ignore_spec=load_combined_ignore(project_root))
         if project_root is not None
         else None
     )

@@ -79,7 +79,7 @@ def mock_azure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generator[Mag
 def mock_azure_with_ignore(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> Generator[MagicMock, None, None]:
-    """Same as mock_azure but with deploy-ignore configured."""
+    """A project with a leftover .weevr/deploy-ignore; yields the patched client class."""
     proj = _setup_project(tmp_path, deploy_ignore="weaves/\n")
     monkeypatch.chdir(proj)
     with (
@@ -89,10 +89,7 @@ def mock_azure_with_ignore(
         ),
         patch("weevr_cli.commands.deploy.OneLakeClient") as mock_cls,
     ):
-        mock_client = MagicMock()
-        mock_client.list_files.return_value = []
-        mock_cls.return_value = mock_client
-        yield mock_client
+        yield mock_cls
 
 
 class TestDeployProjectFolder:
@@ -257,25 +254,39 @@ class TestDeploySelective:
 
 
 class TestDeployIgnore:
-    def test_deploy_ignore_excludes_files(self, mock_azure_with_ignore: MagicMock) -> None:
-        result = runner.invoke(
-            app, ["deploy", "--dry-run", "--skip-validation"], catch_exceptions=False
-        )
-        assert result.exit_code == 0, result.output
-        assert "customer" not in result.output
+    @pytest.mark.parametrize(
+        "args",
+        [
+            ["deploy"],
+            ["deploy", "--dry-run", "--skip-validation"],
+            ["deploy", "--clean", "--skip-validation"],
+            ["deploy", "--target", "missing"],
+        ],
+    )
+    def test_deploy_refuses_while_the_file_exists(
+        self, mock_azure_with_ignore: MagicMock, args: list[str]
+    ) -> None:
+        result = runner.invoke(app, ["--json", *args])
+        assert result.exit_code == 1
+        assert json.loads(result.stderr)["code"] == "deploy_ignore_removed"
+        mock_azure_with_ignore.assert_not_called()
 
-    def test_deploy_ignore_excludes_from_clean(self, mock_azure_with_ignore: MagicMock) -> None:
-        mock_azure_with_ignore.list_files.return_value = [
-            RemoteFile(path="weaves/keep.yaml", size=100, content_md5=None),
-            RemoteFile(path="threads/orphan.yaml", size=100, content_md5=None),
-        ]
-        result = runner.invoke(
-            app, ["deploy", "--clean", "--skip-validation"], catch_exceptions=False
-        )
-        assert result.exit_code == 0, result.output
-        # weaves/ is ignored — weaves/keep.yaml should NOT be deleted
-        # threads/orphan.yaml should be deleted
-        mock_azure_with_ignore.delete_file.assert_called_once_with("threads/orphan.yaml")
+    def test_refusal_in_text_mode(self, mock_azure_with_ignore: MagicMock) -> None:
+        result = runner.invoke(app, ["deploy", "--dry-run"])
+        assert result.exit_code == 1
+        assert ".weevrignore" in result.output
+        mock_azure_with_ignore.assert_not_called()
+
+    def test_an_empty_file_is_refused_too(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        proj = _setup_project(tmp_path)
+        (proj / ".weevr" / "deploy-ignore").write_text("")
+        monkeypatch.chdir(proj)
+        with patch("weevr_cli.commands.deploy.OneLakeClient") as mock_cls:
+            result = runner.invoke(app, ["--json", "deploy", "--dry-run"])
+        assert json.loads(result.stderr)["code"] == "deploy_ignore_removed"
+        mock_cls.assert_not_called()
 
 
 class TestDeployPartialFailure:
