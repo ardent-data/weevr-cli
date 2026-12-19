@@ -187,9 +187,16 @@ class TestNameCollision:
         assert collision is False
         assert msg is None
 
-    def test_reserved_names_includes_builtins(self) -> None:
-        expected = {"init", "new", "validate", "deploy", "status", "list", "schema", "plugins"}
-        assert expected.issubset(RESERVED_NAMES)
+    def test_reserved_names_are_the_builtin_commands(self) -> None:
+        from weevr_cli.cli import app
+
+        builtins = set(typer.main.get_command(app).commands)  # type: ignore[attr-defined]
+        assert builtins == RESERVED_NAMES
+
+    def test_schema_is_not_reserved(self) -> None:
+        collision, msg = check_name_collision("schema", RESERVED_NAMES, set())
+        assert collision is False
+        assert msg is None
 
 
 class TestLoadAndValidatePlugin:
@@ -201,6 +208,13 @@ class TestLoadAndValidatePlugin:
         assert record.status == "skipped"
         assert "99.0.0" in (record.error_message or "")
         assert app is None
+
+    def test_plugin_named_schema_loads(self) -> None:
+        mod = _make_module_with_app()
+        ep = _mock_entry_point("schema", load_return=mod)
+        record, app = load_and_validate_plugin(ep, RESERVED_NAMES, set())
+        assert record.status == "loaded"
+        assert app is not None
 
     def test_builtin_collision_skips(self) -> None:
         mod = _make_module_with_app()
