@@ -1,5 +1,21 @@
 # Changelog
 
+## [3.0.0-alpha.4](https://github.com/ardent-data/weevr-cli/compare/weevr-cli-v3.0.0-alpha.3...weevr-cli-v3.0.0-alpha.4) (2026-12-19)
+
+
+### ⚠ BREAKING CHANGES
+
+* **cli:** remove deprecated deploy-ignore and schema settings ([#98](https://github.com/ardent-data/weevr-cli/issues/98))
+
+### Features
+
+* **cli:** remove deprecated deploy-ignore and schema settings ([#98](https://github.com/ardent-data/weevr-cli/issues/98)) ([4f62c5b](https://github.com/ardent-data/weevr-cli/commit/4f62c5be63ec061b47f049691a15f6812cdbbb2a))
+
+
+### Bug Fixes
+
+* **validate:** report load warnings for threads no weave loads ([#96](https://github.com/ardent-data/weevr-cli/issues/96)) ([90ebacb](https://github.com/ardent-data/weevr-cli/commit/90ebacb797979b46f40bb7cf300937a93f7e5119))
+
 ## [3.0.0-alpha.3](https://github.com/ardent-data/weevr-cli/compare/weevr-cli-v3.0.0-alpha.2...weevr-cli-v3.0.0-alpha.3) (2026-12-19)
 
 
