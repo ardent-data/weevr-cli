@@ -4,6 +4,7 @@ from importlib.metadata import EntryPoint
 from types import ModuleType
 from unittest.mock import MagicMock, patch
 
+import click
 import typer
 
 from weevr_cli.plugins import PluginMetadata
@@ -38,6 +39,13 @@ def _mock_entry_point(
     else:
         ep.load.return_value = load_return
     return ep
+
+
+def _defined_in_weevr_cli(cmd: click.Command) -> bool:
+    """Whether a command, or any command in a group, comes from weevr_cli itself."""
+    if isinstance(cmd, click.Group):
+        return any(_defined_in_weevr_cli(sub) for sub in cmd.commands.values())
+    return cmd.callback is not None and cmd.callback.__module__.startswith("weevr_cli.")
 
 
 def _make_module_with_app(
@@ -190,7 +198,10 @@ class TestNameCollision:
     def test_reserved_names_are_the_builtin_commands(self) -> None:
         from weevr_cli.cli import app
 
-        builtins = set(typer.main.get_command(app).commands)  # type: ignore[attr-defined]
+        root = typer.main.get_command(app)
+        assert isinstance(root, click.Group)
+        # Installed plugins are mounted on the same app; count only weevr's own commands.
+        builtins = {name for name, cmd in root.commands.items() if _defined_in_weevr_cli(cmd)}
         assert builtins == RESERVED_NAMES
 
     def test_schema_is_not_reserved(self) -> None:

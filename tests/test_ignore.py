@@ -76,4 +76,15 @@ class TestDeployIgnoreMessages:
     def test_notice_says_deploy_refuses(self) -> None:
         msg = deploy_ignore_notice()
         assert ".weevr/deploy-ignore" in msg
-        assert "deploy" in msg
+        assert "no longer read" in msg
+        assert "refuse" in msg
+
+
+class TestIsIgnored:
+    def test_wildcard_pattern(self) -> None:
+        from pathspec import PathSpec
+
+        spec = PathSpec.from_lines("gitignore", ["*.log"])
+        assert is_ignored(spec, "app.log")
+        assert is_ignored(spec, "nested/debug.log")
+        assert not is_ignored(spec, "app.yaml")
