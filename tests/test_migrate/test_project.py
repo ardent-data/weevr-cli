@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from weevr_cli.migrate.project import plan_migration, project_name, write_migration
+from weevr_cli.migrate.project import WriteFailed, plan_migration, project_name, write_migration
 
 PROJECT_ID = "7c1e5a52-3b8f-4d2a-9e61-0f4b8d2c9a17"
 _V1 = 'config_version: "1.0"\nsources: {}\n'
@@ -118,8 +118,10 @@ def test_write_is_all_or_nothing_per_file(tmp_path: Path, monkeypatch: pytest.Mo
         raise OSError("disk full")
 
     monkeypatch.setattr("weevr_cli.migrate.project.os.replace", fail)
-    with pytest.raises(OSError):
+    with pytest.raises(WriteFailed) as raised:
         write_migration(migration)
+    assert raised.value.written == []
+    assert raised.value.file == "a.thread"
     assert (root / "a.thread").read_text() == 'config_version: "1.0"\n'
     assert sorted(p.name for p in root.iterdir()) == ["a.thread"]
 
@@ -160,3 +162,35 @@ def test_symlinks_are_left_alone(tmp_path: Path) -> None:
     assert (root / "link.thread").is_symlink()
     assert (outside / "shared.thread").read_text(encoding="utf-8") == _V1
     assert (outside / "inner.thread").read_text(encoding="utf-8") == _V1
+
+
+def test_write_failure_names_the_files_already_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _write(tmp_path / "p", {"a.thread": _V1, "b.thread": _V1})
+    migration = plan_migration(root, project_id=PROJECT_ID)
+    real = os.replace
+
+    def replace(src: str, dst: Path) -> None:
+        if Path(dst).name == "b.thread":
+            raise OSError(28, "No space left on device")
+        real(src, dst)
+
+    monkeypatch.setattr("weevr_cli.migrate.project.os.replace", replace)
+    with pytest.raises(WriteFailed) as raised:
+        write_migration(migration)
+
+    assert raised.value.written == ["a.thread"]
+    assert raised.value.file == "b.thread"
+    assert "No space left on device" in str(raised.value)
+
+
+def test_created_file_gets_the_umask_default_mode(tmp_path: Path) -> None:
+    root = _write(tmp_path / "p", {"a.thread": _V1})
+    old = os.umask(0o022)
+    try:
+        write_migration(plan_migration(root, project_id=PROJECT_ID))
+    finally:
+        os.umask(old)
+
+    assert (root / "weevr.yaml").stat().st_mode & 0o777 == 0o644

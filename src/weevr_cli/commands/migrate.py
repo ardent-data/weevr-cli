@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from weevr_cli.migrate.git_guard import guard
-from weevr_cli.migrate.project import plan_migration, write_migration
+from weevr_cli.migrate.project import WriteFailed, plan_migration, write_migration
 from weevr_cli.migrate.report import exit_code, render_report, report_json, unified_diff
 from weevr_cli.output import print_error, print_json
 from weevr_cli.project import NotFound, ProjectLocation, Root, V1Layout
@@ -53,7 +53,10 @@ def run_migrate(
         if refusal is not None:
             return fail(*refusal, state=state)
     if not preview:
-        write_migration(migration)
+        try:
+            write_migration(migration)
+        except WriteFailed as failed:
+            return fail(_write_failed_message(failed), "write_failed", state=state)
     code = exit_code(migration)
     if check and migration.outputs:
         code = 1
@@ -74,3 +77,15 @@ def fail(message: str, code: str, *, state: AppState) -> int:
     """Report a refusal or usage problem; returns the exit code."""
     print_error(message, code, json_mode=state.json_mode, console=state.console)
     return 1
+
+
+def _write_failed_message(failed: WriteFailed) -> str:
+    reason = failed.error.strerror or str(failed.error)
+    message = f"Couldn't write {failed.file}: {reason}. It is unchanged."
+    if not failed.written:
+        return f"{message} Nothing was written."
+    files = ", ".join(failed.written)
+    return (
+        f"{message} Written before it: {files}. Fix the cause and run "
+        "'weevr migrate' again; the written files are already weevr 2.0 and stay as they are."
+    )

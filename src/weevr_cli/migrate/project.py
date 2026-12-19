@@ -165,28 +165,63 @@ def _migrate_bytes(rel: str, data: bytes, context: ProjectContext) -> DocumentRe
     return migrate_document(rel, raw, context)
 
 
+class WriteFailed(Exception):
+    """A file couldn't be written; the ones before it were.
+
+    Attributes:
+        file: The project-relative path that failed; it is untouched.
+        written: The paths written before it, sorted.
+        error: The underlying error.
+    """
+
+    def __init__(self, file: str, written: list[str], error: OSError) -> None:
+        """Record the file that failed, what came before it, and why."""
+        self.file = file
+        self.written = written
+        self.error = error
+        super().__init__(f"{file}: {error.strerror or error}")
+
+
 def write_migration(migration: Migration) -> list[str]:
     """Write every changed or created file, each one atomically.
+
+    A changed file keeps its permissions; a new one gets the default mode the
+    umask allows, as any other file the user creates would.
 
     Returns:
         The project-relative paths written, sorted.
 
     Raises:
-        OSError: When a file can't be written; files written before it stay
-            written, and the one that failed is untouched.
+        WriteFailed: When a file can't be written; files written before it
+            stay written, and the one that failed is untouched.
     """
     written: list[str] = []
+    new_mode = 0o666 & ~_umask()
     for rel in sorted(migration.outputs):
         target = migration.root / rel
-        handle, temp = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp")
         try:
-            with os.fdopen(handle, "wb") as file:
-                file.write(migration.outputs[rel])
-            if target.exists():
-                os.chmod(temp, target.stat().st_mode & 0o777)
-            os.replace(temp, target)
-        except BaseException:
-            Path(temp).unlink(missing_ok=True)
-            raise
+            _write_file(target, migration.outputs[rel], new_mode)
+        except OSError as error:
+            raise WriteFailed(rel, written, error) from error
         written.append(rel)
     return written
+
+
+def _write_file(target: Path, content: bytes, new_mode: int) -> None:
+    handle, temp = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(handle, "wb") as file:
+            file.write(content)
+        mode = target.stat().st_mode & 0o777 if target.exists() else new_mode
+        os.chmod(temp, mode)
+        os.replace(temp, target)
+    except BaseException:
+        Path(temp).unlink(missing_ok=True)
+        raise
+
+
+def _umask() -> int:
+    """The process umask; reading it means setting it, so it is put straight back."""
+    mask = os.umask(0o022)
+    os.umask(mask)
+    return mask

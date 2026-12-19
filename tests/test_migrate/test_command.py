@@ -194,3 +194,44 @@ def test_text_summary_counts(tmp_path: Path) -> None:
     # Left as v1: a.thread. Warnings: CLI202, CLI203, CLI204, CLI205, CLI206, CLI207.
     assert "3 files migrated, 1 unchanged, 1 left as v1, 6 warnings" in result.output
     assert "Would migrate all.weevr" in result.output
+
+
+def _fail_writing(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    import os
+
+    real = os.replace
+
+    def replace(src: str, dst: Path) -> None:
+        if Path(dst).name == name:
+            raise OSError(28, "No space left on device")
+        real(src, dst)
+
+    monkeypatch.setattr("weevr_cli.migrate.project.os.replace", replace)
+
+
+def test_write_failure_is_reported_with_what_was_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _v1_project(tmp_path)
+    _fail_writing(monkeypatch, "weevr.yaml")
+
+    result = runner.invoke(app, ["migrate", str(root), "--force"], terminal_width=200)
+
+    assert result.exit_code == 1
+    assert "weevr.yaml" in result.output
+    assert "a.thread" in result.output
+    assert "No space left on device" in result.output
+    assert "Traceback" not in result.output
+
+
+def test_write_failure_in_json(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = _v1_project(tmp_path)
+    _fail_writing(monkeypatch, "a.thread")
+
+    result = runner.invoke(app, ["--json", "migrate", str(root), "--force"])
+
+    assert result.exit_code == 1
+    error = json.loads(result.stderr)
+    assert error["code"] == "write_failed"
+    assert "a.thread" in error["error"]
+    assert "Nothing was written" in error["error"]
