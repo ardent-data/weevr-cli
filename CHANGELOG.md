@@ -1,5 +1,18 @@
 # Changelog
 
+## [3.0.0-alpha.3](https://github.com/ardent-data/weevr-cli/compare/weevr-cli-v3.0.0-alpha.2...weevr-cli-v3.0.0-alpha.3) (2026-12-19)
+
+
+### Features
+
+* **migrate:** convert weevr 1.x projects to 2.0 ([#95](https://github.com/ardent-data/weevr-cli/issues/95)) ([b8e234c](https://github.com/ardent-data/weevr-cli/commit/b8e234c8dec11131a2a5a9f22b37106fe9e721a2))
+* **validate:** check projects whose params have no value ([#94](https://github.com/ardent-data/weevr-cli/issues/94)) ([f475acc](https://github.com/ardent-data/weevr-cli/commit/f475accc4e8ba08ad59f6fd84ed4396406cea7c5))
+
+
+### Bug Fixes
+
+* **validate:** report load warnings once, on the file that holds them ([#92](https://github.com/ardent-data/weevr-cli/issues/92)) ([661392b](https://github.com/ardent-data/weevr-cli/commit/661392bcf031f9956b60e049e3fb280f7f1b64c4))
+
 ## [3.0.0-alpha.2](https://github.com/ardent-data/weevr-cli/compare/weevr-cli-v3.0.0-alpha.1...weevr-cli-v3.0.0-alpha.2) (2026-12-17)
 
 
