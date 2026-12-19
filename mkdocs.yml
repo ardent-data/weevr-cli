@@ -55,6 +55,7 @@ nav:
       - Validation Output: cli/diagnostics.md
   - Configuration: configuration/index.md
   - Guides:
+      - Migrating from weevr 1.x: guides/migrating-from-v1.md
       - Reference Syntax: guides/reference-syntax.md
       - Warp Files: guides/warp-files.md
       - Deploy Workflows: guides/deploy-workflows.md

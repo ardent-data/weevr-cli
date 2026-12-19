@@ -106,3 +106,50 @@ for example an internal error while reading it. The message has the details.
 
 `unused-param` · warning. A value given with `--param` that no checked file declares or uses,
 often a misspelled name. The message names the param, never its value.
+
+### CLI201
+
+`left-as-version-one` · error. `weevr migrate` found a weevr 1.x document it could not convert safely, so
+the file is left exactly as it was. The message says why: for example a root written in flow
+style (`{...}`) or JSON, a key the rules edit written in quotes, a `config_version` somewhere
+the rules don't update, or an alias that refers to itself. weevr 2 won't load the file until it is converted by hand; the hint
+says what to change. `migrate` exits 1 while any document is left as v1.
+
+### CLI202
+
+`fallback-param` · warning. A bare reference such as `${run_date}` matched no param declared in
+its scope chain (the file, then the weaves and looms above it), no `defaults:` key, and no
+Fabric key, so migrate made it `${param.run_date}`. In weevr 1.x only a run's parameters could
+fill it, and a run that supplies it still does. Declare it in a `params:` block so the load
+knows about it; until then weevr 2 warns `P120`.
+
+### CLI203
+
+`weave-not-found` · warning. A loom names a weave (`- dims`, or `- name: dims` with nothing but
+a `condition`) and there is no `dims.weave` at the project root, so migrate can't turn the
+entry into `ref: dims.weave`. weevr 1.x couldn't load it either. Fix the name, or add
+`ref:` with the weave's path.
+
+### CLI204
+
+`flow-style-entry` · warning. A loom's weave entry is written in flow style (`weaves: [dims]` or
+`- {name: dims}`), which migrate doesn't edit. weevr 2 needs `ref:` for a weave in its own
+file: write the entry in block style and run migrate again, or change it to `ref: dims.weave`.
+
+### CLI205
+
+`inline-weave-shadows-file` · warning. An inline weave in a loom has the same name as a weave
+file at the project root. weevr 1.x loaded the file instead of the inline body; weevr 2 always
+uses the inline body. Check which one you mean, and remove the other or use `ref:`.
+
+### CLI206
+
+`root-type-param` · warning. A migrated document has a root `type:` whose value names no
+document kind, so migrate kept it (in a params file it is an ordinary parameter). weevr 2
+rejects a root `type` key in every kind: rename it.
+
+### CLI207
+
+`undetected-yaml` · warning. A `.yaml` or `.yml` file is a weevr 1.x document, but its root
+keys don't say which kind it is, so migrate left it as it was. weevr 1.x couldn't load it
+either; add a `kind:` or remove the file.

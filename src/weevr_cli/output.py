@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import json
 import sys
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
+
+if TYPE_CHECKING:
+    from weevr_cli.validation.results import ValidationIssue
 
 
 def create_console(json_mode: bool = False) -> Console:
@@ -56,3 +60,35 @@ def print_error(
     else:
         err_console = console or Console(stderr=True)
         err_console.print(Panel(message, title="Error", border_style="red"), highlight=False)
+
+
+def _position(issue: ValidationIssue) -> str:
+    line = str(issue.line) if issue.line is not None else "-"
+    column = str(issue.column) if issue.column is not None else "-"
+    return f"{line}:{column}"
+
+
+def print_issues(issues: list[ValidationIssue], console: Console) -> None:
+    """Print issues grouped by file, one line each, with any hint below it."""
+    by_file: dict[str, list[ValidationIssue]] = {}
+    for issue in issues:
+        by_file.setdefault(issue.file, []).append(issue)
+
+    for file_path, file_issues in sorted(by_file.items()):
+        console.print(f"\n[bold]{escape(file_path)}[/bold]", soft_wrap=True)
+        width = max(len(_position(i)) for i in file_issues)
+        for issue in file_issues:
+            style = "red" if issue.severity == "error" else "yellow"
+            label = escape(" ".join(part for part in (issue.code, issue.name) if part))
+            console.print(
+                f"  {_position(issue):>{width}}  [{style}]{issue.severity:<7}[/{style}]  "
+                f"[bold]{label}[/bold]  {escape(issue.message)}",
+                soft_wrap=True,
+                highlight=False,
+            )
+            if issue.hint:
+                console.print(
+                    f"  {'':>{width}}  [dim]hint: {escape(issue.hint)}[/dim]",
+                    soft_wrap=True,
+                    highlight=False,
+                )

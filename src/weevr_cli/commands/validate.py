@@ -7,7 +7,6 @@ from typing import Any
 
 import pathspec
 import yaml
-from rich.markup import escape
 
 from weevr_cli.documents import find_documents, kind_from_extension
 from weevr_cli.ignore import (
@@ -15,7 +14,7 @@ from weevr_cli.ignore import (
     has_deploy_ignore,
     load_combined_ignore,
 )
-from weevr_cli.output import print_error, print_json
+from weevr_cli.output import print_error, print_issues, print_json
 from weevr_cli.state import AppState
 from weevr_cli.validation.codes import cli_issue
 from weevr_cli.validation.engine import (
@@ -111,12 +110,6 @@ def _loom_supplied_column_sets(
     return result
 
 
-def _position(issue: ValidationIssue) -> str:
-    line = str(issue.line) if issue.line is not None else "-"
-    column = str(issue.column) if issue.column is not None else "-"
-    return f"{line}:{column}"
-
-
 def _render_rich(result: ValidationResult, state: AppState) -> None:
     """Render validation results as one line per issue, grouped by file."""
     if result.is_valid and not result.warnings:
@@ -125,28 +118,7 @@ def _render_rich(result: ValidationResult, state: AppState) -> None:
         )
         return
 
-    by_file: dict[str, list[ValidationIssue]] = {}
-    for issue in result.issues:
-        by_file.setdefault(issue.file, []).append(issue)
-
-    for file_path, issues in sorted(by_file.items()):
-        state.console.print(f"\n[bold]{escape(file_path)}[/bold]", soft_wrap=True)
-        width = max(len(_position(i)) for i in issues)
-        for issue in issues:
-            style = "red" if issue.severity == "error" else "yellow"
-            label = escape(" ".join(part for part in (issue.code, issue.name) if part))
-            state.console.print(
-                f"  {_position(issue):>{width}}  [{style}]{issue.severity:<7}[/{style}]  "
-                f"[bold]{label}[/bold]  {escape(issue.message)}",
-                soft_wrap=True,
-                highlight=False,
-            )
-            if issue.hint:
-                state.console.print(
-                    f"  {'':>{width}}  [dim]hint: {escape(issue.hint)}[/dim]",
-                    soft_wrap=True,
-                    highlight=False,
-                )
+    print_issues(result.issues, state.console)
 
     # Summary
     state.console.print(

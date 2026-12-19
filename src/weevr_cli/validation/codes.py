@@ -57,17 +57,68 @@ CLI_CODES: dict[str, CliCode] = {
             "warning",
             "A value given with --param that no checked file declares or uses.",
         ),
+        CliCode(
+            "CLI201",
+            "left-as-version-one",
+            "error",
+            "migrate could not convert a weevr 1.x document and left it as it was.",
+        ),
+        CliCode(
+            "CLI202",
+            "fallback-param",
+            "warning",
+            "A bare reference no params: block in its scope chain declares became a param.",
+        ),
+        CliCode(
+            "CLI203",
+            "weave-not-found",
+            "warning",
+            "A loom names a weave with no matching .weave file at the project root.",
+        ),
+        CliCode(
+            "CLI204",
+            "flow-style-entry",
+            "warning",
+            "A loom weave entry in flow style that migrate leaves as it is.",
+        ),
+        CliCode(
+            "CLI205",
+            "inline-weave-shadows-file",
+            "warning",
+            "An inline weave named like a weave file at the project root.",
+        ),
+        CliCode(
+            "CLI206",
+            "root-type-param",
+            "warning",
+            "A migrated document keeps a root type: that names no kind; weevr 2 rejects it.",
+        ),
+        CliCode(
+            "CLI207",
+            "undetected-yaml",
+            "warning",
+            "A weevr 1.x .yaml/.yml document whose kind migrate could not tell.",
+        ),
     )
 }
 
 
-def cli_issue(code: str, message: str, file: str) -> ValidationIssue:
+def cli_issue(
+    code: str,
+    message: str,
+    file: str,
+    *,
+    line: int | None = None,
+    hint: str | None = None,
+) -> ValidationIssue:
     """Build an issue for one of the CLI's own codes.
 
     Args:
         code: A key of :data:`CLI_CODES`.
         message: What is wrong.
         file: The file the issue is about, as shown to the user.
+        line: The 1-based line it is about, when known.
+        hint: What to change, when known.
 
     Returns:
         The issue, with the code's severity, name and docs URL.
@@ -79,5 +130,7 @@ def cli_issue(code: str, message: str, file: str) -> ValidationIssue:
         file=file,
         code=entry.code,
         name=entry.name,
+        line=line,
+        hint=hint,
         docs_url=entry.docs_url,
     )

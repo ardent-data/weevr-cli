@@ -322,5 +322,36 @@ def list_cmd(
         raise typer.Exit(code=int(exc.code) if exc.code is not None else 1) from exc
 
 
+@app.command(name="migrate")
+def migrate_cmd(
+    ctx: typer.Context,
+    path: Path | None = typer.Argument(  # noqa: B008
+        None,
+        help="The weevr 1.x project folder. Default: the one the current folder is in.",
+        show_default=False,
+    ),
+    diff: bool = typer.Option(False, "--diff", help="Show the changes as a diff; write nothing."),
+    check: bool = typer.Option(
+        False, "--check", help="Write nothing; exit 1 if anything would change."
+    ),
+    force: bool = typer.Option(
+        False,
+        "--force",
+        help="Write even if the folder has uncommitted changes or isn't in git.",
+    ),
+) -> None:
+    """Convert a weevr 1.x project to weevr 2.0, in place.
+
+    Refuses to write unless git could undo it (a clean git work tree), or with --force.
+    """
+    from weevr_cli.commands.migrate import fail, resolve_target, run_migrate
+
+    state: AppState = ctx.obj
+    target = resolve_target(path, state.project)
+    if isinstance(target, tuple):
+        raise typer.Exit(code=fail(*target, state=state))
+    raise typer.Exit(code=run_migrate(target, state=state, diff=diff, check=check, force=force))
+
+
 app.add_typer(plugins_app, name="plugins")
 discover_and_mount_plugins(app)
