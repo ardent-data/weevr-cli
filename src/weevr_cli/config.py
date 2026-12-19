@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import functools
-import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -11,17 +9,6 @@ from typing import Any
 import yaml
 
 WEEVR_PROJECT_EXT = ".weevr"
-
-SCHEMA_DEPRECATION_MESSAGE = (
-    "schema.version in cli.yaml is deprecated in v2.0 and will be removed in v3.0. "
-    "Validation schemas are now provided by the weevr-core package."
-)
-
-
-@functools.cache
-def _warn_schema_deprecated() -> None:
-    """Print the schema.version deprecation warning once per process."""
-    sys.stderr.write(f"Warning: {SCHEMA_DEPRECATION_MESSAGE}\n")
 
 
 class ConfigError(Exception):
@@ -107,10 +94,6 @@ class WeevrConfig:
                 lakehouse_name=str(lakehouse_name) if lakehouse_name else None,
                 path_prefix=target_data.get("path_prefix"),
             )
-
-        # Ignored since 2.0; weevr-core supplies the schemas.
-        if "schema" in data:
-            _warn_schema_deprecated()
 
         return cls(targets=targets, default_target=data.get("default_target"))
 

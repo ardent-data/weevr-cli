@@ -1,10 +1,8 @@
-from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 import yaml
 
-from weevr_cli import config as config_module
 from weevr_cli.config import (
     ConfigError,
     TargetConfig,
@@ -170,27 +168,10 @@ def test_parse_malformed_yaml(tmp_path: Path) -> None:
 _TARGETS = {"dev": {"workspace_id": "ws-111", "lakehouse_id": "lh-222"}}
 
 
-@pytest.fixture()
-def fresh_deprecation() -> Iterator[None]:
-    config_module._warn_schema_deprecated.cache_clear()
-    yield
-    config_module._warn_schema_deprecated.cache_clear()
-
-
-@pytest.mark.usefixtures("fresh_deprecation")
-def test_schema_section_warns_once(capsys: pytest.CaptureFixture[str]) -> None:
-    data = {"targets": _TARGETS, "schema": {"version": "1.16"}}
-    WeevrConfig.from_dict(data)
-    WeevrConfig.from_dict(data)
-    err = capsys.readouterr().err
-    assert err.count("schema.version in cli.yaml is deprecated") == 1
-    assert "weevr-core" in err
-
-
-@pytest.mark.usefixtures("fresh_deprecation")
-def test_no_schema_section_no_warning(capsys: pytest.CaptureFixture[str]) -> None:
-    WeevrConfig.from_dict({"targets": _TARGETS})
+def test_schema_section_is_ignored_silently(capsys: pytest.CaptureFixture[str]) -> None:
+    with_schema = WeevrConfig.from_dict({"targets": _TARGETS, "schema": {"version": "1.16"}})
     assert capsys.readouterr().err == ""
+    assert with_schema == WeevrConfig.from_dict({"targets": _TARGETS})
 
 
 def test_schema_version_is_not_a_config_field() -> None:
