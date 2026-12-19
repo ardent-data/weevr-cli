@@ -93,9 +93,11 @@ def plan_migration(root: Path, *, project_id: str | None = None) -> Migration:
         The outcome per file, the new contents, and the report items.
     """
     migration = Migration(root)
-    paths = {p.relative_to(root).as_posix(): p for p in root.rglob("*") if p.is_file()}
+    paths, links = _walk(root)
     contents = {
-        rel: path.read_bytes() for rel, path in sorted(paths.items()) if is_migratable_path(rel)
+        rel: path.read_bytes()
+        for rel, path in sorted(paths.items())
+        if rel not in links and is_migratable_path(rel)
     }
     documents = {rel: _parse(data) for rel, data in contents.items()}
     context = with_conversions(build_context(documents, frozenset(paths)), documents)
@@ -121,6 +123,29 @@ def plan_migration(root: Path, *, project_id: str | None = None) -> Migration:
         migration.files.append(FileResult(PROJECT_FILE, "created", (5,)))
         migration.files.sort(key=lambda f: f.file)
     return migration
+
+
+def _walk(root: Path) -> tuple[dict[str, Path], frozenset[str]]:
+    """The project's files by relative path, and which of them are symlinks.
+
+    Dot-folders (``.git`` and the like) are never migrated, so they aren't
+    entered. Symlinked folders aren't followed, and symlinked files are listed
+    but never read or replaced: what they point at may sit outside the project.
+    """
+    paths: dict[str, Path] = {}
+    links: set[str] = set()
+    for folder, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if not d.startswith(".")]
+        here = Path(folder)
+        for name in files:
+            path = here / name
+            rel = path.relative_to(root).as_posix()
+            if path.is_symlink():
+                links.add(rel)
+                paths[rel] = path
+            elif path.is_file():
+                paths[rel] = path
+    return paths, frozenset(links)
 
 
 def _parse(data: bytes) -> Parsed | None:

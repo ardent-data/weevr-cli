@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 
@@ -10,6 +11,7 @@ import pytest
 from weevr_cli.migrate.project import plan_migration, project_name, write_migration
 
 PROJECT_ID = "7c1e5a52-3b8f-4d2a-9e61-0f4b8d2c9a17"
+_V1 = 'config_version: "1.0"\nsources: {}\n'
 
 
 def _write(root: Path, files: dict[str, str | bytes]) -> Path:
@@ -54,7 +56,6 @@ def test_folder_migration(tmp_path: Path) -> None:
     migration = plan_migration(root, project_id=PROJECT_ID)
     statuses = {f.file: f.status for f in migration.files}
     assert statuses == {
-        ".weevr/cli.yaml": "unchanged",
         "README.md": "unchanged",
         "a.thread": "migrated",
         "b.thread": "unchanged",
@@ -121,3 +122,41 @@ def test_write_is_all_or_nothing_per_file(tmp_path: Path, monkeypatch: pytest.Mo
         write_migration(migration)
     assert (root / "a.thread").read_text() == 'config_version: "1.0"\n'
     assert sorted(p.name for p in root.iterdir()) == ["a.thread"]
+
+
+def test_dot_folders_are_not_walked(tmp_path: Path) -> None:
+    root = _write(
+        tmp_path / "sales.weevr",
+        {
+            "a.thread": 'config_version: "1.0"\nsources: {}\n',
+            ".git/objects/ab/cdef": b"\x00\x01",
+            ".git/x.thread": 'config_version: "1.0"\nsources: {}\n',
+            ".hidden/b.thread": 'config_version: "1.0"\nsources: {}\n',
+        },
+    )
+
+    migration = plan_migration(root, project_id=PROJECT_ID)
+
+    assert {f.file for f in migration.files} == {"a.thread", "weevr.yaml"}
+
+
+@pytest.mark.skipif(not hasattr(os, "symlink"), reason="needs symlinks")
+def test_symlinks_are_left_alone(tmp_path: Path) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "shared.thread").write_text(_V1, encoding="utf-8")
+    (outside / "inner.thread").write_text(_V1, encoding="utf-8")
+    root = _write(tmp_path / "sales.weevr", {"a.thread": _V1})
+    (root / "link.thread").symlink_to(outside / "shared.thread")
+    (root / "linked_dir").symlink_to(outside, target_is_directory=True)
+
+    migration = plan_migration(root, project_id=PROJECT_ID)
+    write_migration(migration)
+
+    statuses = {f.file: f.status for f in migration.files}
+    assert statuses["link.thread"] == "unchanged"
+    assert not any(f.startswith("linked_dir/") for f in statuses)
+    assert statuses["a.thread"] == "migrated"
+    assert (root / "link.thread").is_symlink()
+    assert (outside / "shared.thread").read_text(encoding="utf-8") == _V1
+    assert (outside / "inner.thread").read_text(encoding="utf-8") == _V1

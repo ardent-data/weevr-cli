@@ -190,7 +190,7 @@ def test_text_summary_counts(tmp_path: Path) -> None:
         (root / rel).write_text(content, encoding="utf-8")
     result = runner.invoke(app, ["migrate", str(root), "--check"], terminal_width=200)
     assert result.exit_code == 1
-    # Migrated: b.thread, l.loom, w.weave. Unchanged: c.yaml, .weevr/cli.yaml.
+    # Migrated: b.thread, l.loom, w.weave. Unchanged: c.yaml (dot-folders are not walked).
     # Left as v1: a.thread. Warnings: CLI202, CLI203, CLI204, CLI205, CLI206, CLI207.
-    assert "3 files migrated, 2 unchanged, 1 left as v1, 6 warnings" in result.output
+    assert "3 files migrated, 1 unchanged, 1 left as v1, 6 warnings" in result.output
     assert "Would migrate all.weevr" in result.output
