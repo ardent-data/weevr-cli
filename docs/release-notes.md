@@ -2,6 +2,13 @@
 
 ## 3.0.0-alpha.4 (pre-release)
 
+- **Breaking: `.weevr/deploy-ignore` is no longer read.** While the file exists,
+  `weevr deploy` and `weevr status` exit 1 with `deploy_ignore_removed`; move its patterns
+  into `.weevr/ignore` or `.weevrignore` and delete it. `validate` and `list` print a
+  notice and pass as before. See
+  [`.weevr/deploy-ignore` (removed)](configuration/index.md#weevrdeploy-ignore-removed).
+- **`schema:` in `cli.yaml` is ignored without a warning**, and a plugin may now be named
+  `schema`. `migrate` is now a reserved plugin name, like the other built-in commands.
 - **Threads no weave loads show their load warnings.** A thread that `validate` checks
   without a weave or loom around it (an orphan, a thread you validate on its own, or one
   whose weave fails to load) now reports its load warnings, such as `C483`, `C484` and
