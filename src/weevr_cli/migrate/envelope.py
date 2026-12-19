@@ -113,15 +113,24 @@ def _items(
             yield item, data
 
 
-def _v1_versions(node: yaml.Node, pointer: str) -> Iterator[tuple[str, yaml.Node]]:
-    """Every 1.x ``config_version`` value under ``node``, with its JSON pointer."""
+def _v1_versions(
+    node: yaml.Node, pointer: str, above: frozenset[int] = frozenset()
+) -> Iterator[tuple[str, yaml.Node]]:
+    """Every 1.x ``config_version`` value under ``node``, with its JSON pointer.
+
+    A node shared through an alias is visited at each place it appears; one
+    that contains itself is not entered again.
+    """
+    if id(node) in above:
+        return
+    above = above | {id(node)}
     if isinstance(node, yaml.MappingNode):
         for key, value in node.value:
             name = str(key.value)
             here = f"{pointer}/{name.replace('~', '~0').replace('/', '~1')}"
             if name == "config_version" and is_v1_version(value):
                 yield here, value
-            yield from _v1_versions(value, here)
+            yield from _v1_versions(value, here, above)
     elif isinstance(node, yaml.SequenceNode):
         for index, item in enumerate(node.value):
-            yield from _v1_versions(item, f"{pointer}/{index}")
+            yield from _v1_versions(item, f"{pointer}/{index}", above)

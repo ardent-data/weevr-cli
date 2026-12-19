@@ -9,7 +9,7 @@ from typing import Any, Literal
 
 import yaml
 
-from weevr_cli.migrate.detect import KIND_BY_SUFFIX, Parsed, block_root, detect_kind
+from weevr_cli.migrate.detect import KIND_BY_SUFFIX, Parsed, block_root, detect_kind, nodes
 from weevr_cli.migrate.lines import Edits, Text
 from weevr_cli.migrate.scope import ProjectContext
 from weevr_cli.migrate.verify import verify
@@ -126,14 +126,7 @@ class Draft:
         extended there stays above them.
         """
         last = mapping.start_mark.line
-        stack: list[yaml.Node] = [mapping]
-        while stack:
-            node = stack.pop()
-            if isinstance(node, yaml.MappingNode):
-                for key, value in node.value:
-                    stack.extend((key, value))
-            elif isinstance(node, yaml.SequenceNode):
-                stack.extend(node.value)
+        for node, _ in nodes(mapping):
             if isinstance(node, yaml.ScalarNode) or getattr(node, "flow_style", False):
                 end = node.end_mark
                 line = end.line
@@ -183,8 +176,6 @@ def migrate_document(path: str, raw: str, context: ProjectContext | None = None)
     Returns:
         The result; the caller writes ``output`` when the status is ``migrated``.
     """
-    from weevr_cli.migrate import blocks, defaults, envelope, looms, references
-
     text = Text.parse(raw)
     parsed = Parsed.of(text)
     typed = PurePosixPath(path).suffix.lower() in KIND_BY_SUFFIX
@@ -208,8 +199,21 @@ def migrate_document(path: str, raw: str, context: ProjectContext | None = None)
     if not block_root(parsed):
         reason = "its root is not a block mapping at column 0 (flow style, JSON, or indented)"
         return left_as_v1(path, [Problem(reason)])
+    if parsed.recursive:
+        return left_as_v1(path, [Problem("it holds an alias that refers to itself")])
+    try:
+        return _apply_rules(path, kind, text, parsed, context or ProjectContext())
+    except Exception as error:  # noqa: BLE001 - one odd document must not stop the project
+        reason = f"the rules failed on it ({type(error).__name__}: {error})"
+        return left_as_v1(path, [Problem(reason)])
 
-    draft = Draft(path, kind, text, parsed, context or ProjectContext())
+
+def _apply_rules(
+    path: str, kind: str, text: Text, parsed: Parsed, context: ProjectContext
+) -> DocumentResult:
+    from weevr_cli.migrate import blocks, defaults, envelope, looms, references
+
+    draft = Draft(path, kind, text, parsed, context)
     envelope.apply(draft)
     looms.apply(draft)
     # Rules that move lines run after the in-place rewrites and carry them along.

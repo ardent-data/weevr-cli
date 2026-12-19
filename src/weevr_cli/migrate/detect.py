@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import PurePosixPath
 from typing import Any
 
@@ -16,7 +17,7 @@ YAML_SUFFIXES = frozenset({".yaml", ".yml"})
 KINDS = frozenset({"thread", "weave", "loom", "warp", "params"})
 _V1_VERSION = re.compile(r"1\.\d+")
 _FLOAT_TAG = "tag:yaml.org,2002:float"
-_STR_TAG = "tag:yaml.org,2002:str"
+STR_TAG = "tag:yaml.org,2002:str"
 
 
 @dataclass(frozen=True)
@@ -52,10 +53,63 @@ class Parsed:
         """The key and value nodes of a root mapping key, or None."""
         return mapping_entry(self.root, key)
 
+    @cached_property
+    def recursive(self) -> bool:
+        """Whether an alias sits inside the node it refers to (``x: &a [*a]``)."""
+        return _has_cycle(self.root)
+
     @property
     def is_v1(self) -> bool:
         """Whether the root is a mapping whose ``config_version`` is 1.x."""
         return is_v1_version(self.root_value("config_version"))
+
+
+def nodes(root: yaml.Node) -> list[tuple[yaml.Node, bool]]:
+    """Every node once, in document order, each with whether it is a mapping key.
+
+    A node an alias reaches twice is listed once, so a recursive alias can't
+    loop the walk.
+    """
+    seen: set[int] = set()
+    out: list[tuple[yaml.Node, bool]] = []
+    stack: list[tuple[yaml.Node, bool]] = [(root, False)]
+    while stack:
+        node, is_key = stack.pop()
+        if id(node) in seen:
+            continue
+        seen.add(id(node))
+        out.append((node, is_key))
+        if isinstance(node, yaml.MappingNode):
+            for key, value in reversed(node.value):
+                stack.extend(((value, False), (key, True)))
+        elif isinstance(node, yaml.SequenceNode):
+            stack.extend((item, False) for item in reversed(node.value))
+    return out
+
+
+def _has_cycle(root: yaml.Node) -> bool:
+    """Whether a node is reachable from itself; a shared alias alone isn't a cycle."""
+    done: set[int] = set()
+    on_path: set[int] = set()
+    stack: list[tuple[yaml.Node, bool]] = [(root, False)]
+    while stack:
+        node, leaving = stack.pop()
+        if leaving:
+            on_path.discard(id(node))
+            done.add(id(node))
+            continue
+        if id(node) in on_path:
+            return True
+        if id(node) in done:
+            continue
+        on_path.add(id(node))
+        stack.append((node, True))
+        if isinstance(node, yaml.MappingNode):
+            for key, value in node.value:
+                stack.extend(((key, False), (value, False)))
+        elif isinstance(node, yaml.SequenceNode):
+            stack.extend((item, False) for item in node.value)
+    return False
 
 
 def mapping_entry(node: yaml.Node, key: str) -> tuple[yaml.ScalarNode, yaml.Node] | None:
@@ -72,7 +126,7 @@ def is_v1_version(node: yaml.Node | None) -> bool:
     """Whether a ``config_version`` value is 1.x: ``"1.<minor>"`` or bare ``1.<minor>``."""
     return (
         isinstance(node, yaml.ScalarNode)
-        and node.tag in (_STR_TAG, _FLOAT_TAG)
+        and node.tag in (STR_TAG, _FLOAT_TAG)
         and _V1_VERSION.fullmatch(node.value) is not None
     )
 

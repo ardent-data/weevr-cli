@@ -79,7 +79,7 @@ def build_context(
     params: dict[str, frozenset[str]] = {}
     defaults: dict[str, dict[str, bool]] = {}
     for path, parsed in documents.items():
-        if parsed is None or not isinstance(parsed.root, yaml.MappingNode):
+        if parsed is None or parsed.recursive or not isinstance(parsed.root, yaml.MappingNode):
             continue
         params[path] = declared_params(parsed.root)
         defaults[path] = defaults_keys(parsed.root)
@@ -209,8 +209,12 @@ def _target(item: yaml.Node, *, by_name: bool) -> tuple[str, bool] | None:
 def _holders(root: yaml.Node) -> Iterator[yaml.Node]:
     """The root and every inline weave or thread below it (they share its chain)."""
     stack = [root]
+    seen: set[int] = set()
     while stack:
         node = stack.pop()
+        if id(node) in seen:
+            continue
+        seen.add(id(node))
         yield node
         for key in ("weaves", "threads"):
             entry = mapping_entry(node, key)

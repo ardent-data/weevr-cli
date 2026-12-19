@@ -19,6 +19,7 @@ from typing import Any
 
 import yaml
 
+from weevr_cli.migrate.detect import STR_TAG, nodes
 from weevr_cli.migrate.document import Draft, Problem, Rewrite
 from weevr_cli.migrate.scope import ProjectContext, declared_params, defaults_keys
 from weevr_cli.validation.codes import cli_issue
@@ -26,7 +27,6 @@ from weevr_cli.validation.codes import cli_issue
 REFERENCE = re.compile(r"\$\{([^}:]+?)(?::-(.*?))?\}")
 NAMESPACES = frozenset({"param", "fabric", "var", "run", "thread", "weave", "loom"})
 FABRIC_KEYS = frozenset({"workspace_id", "lakehouse_id", "workspace_name"})
-_STR_TAG = "tag:yaml.org,2002:str"
 
 
 @dataclass(frozen=True)
@@ -122,8 +122,8 @@ def classifier_for(draft: Draft) -> Classifier:
 
 def value_scalars(root: yaml.Node) -> Iterator[yaml.ScalarNode]:
     """Every string scalar that is a value (never a key), aliases once."""
-    for node, is_key in _nodes(root):
-        if not is_key and isinstance(node, yaml.ScalarNode) and node.tag == _STR_TAG:
+    for node, is_key in nodes(root):
+        if not is_key and isinstance(node, yaml.ScalarNode) and node.tag == STR_TAG:
             yield node
 
 
@@ -131,13 +131,13 @@ def apply(draft: Draft) -> None:
     """Rewrite the draft's bare references, in its text and its expected data."""
     classifier = classifier_for(draft)
     inserts: dict[int, list[tuple[int, Found]]] = {}
-    for node, is_key in _nodes(draft.parsed.root):
+    for node, is_key in nodes(draft.parsed.root):
         if not isinstance(node, yaml.ScalarNode):
             continue
         if is_key:
             if any(classifier.is_bare(m) for m in REFERENCE.finditer(node.value)):
                 draft.leave("a reference in a mapping key can't be rewritten", node)
-        elif node.tag == _STR_TAG:
+        elif node.tag == STR_TAG:
             _locate(draft, node, classifier, inserts)
     if draft.problems or not inserts:
         return
@@ -200,25 +200,6 @@ def _record(draft: Draft, line: int, found: Found) -> None:
                 "it, or the load warns P120.",
             )
         )
-
-
-def _nodes(root: yaml.Node) -> list[tuple[yaml.Node, bool]]:
-    """Every node once, in document order, each with whether it is a mapping key."""
-    seen: set[int] = set()
-    out: list[tuple[yaml.Node, bool]] = []
-    stack: list[tuple[yaml.Node, bool]] = [(root, False)]
-    while stack:
-        node, is_key = stack.pop()
-        if id(node) in seen:
-            continue
-        seen.add(id(node))
-        out.append((node, is_key))
-        if isinstance(node, yaml.MappingNode):
-            for key, value in reversed(node.value):
-                stack.extend(((value, False), (key, True)))
-        elif isinstance(node, yaml.SequenceNode):
-            stack.extend((item, False) for item in reversed(node.value))
-    return out
 
 
 def _rewrite_data(data: Any, rewrite: Callable[[str], str]) -> Any:

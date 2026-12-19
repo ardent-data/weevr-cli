@@ -44,7 +44,12 @@ def with_conversions(
     """The context with ``converted`` filled from every v1 document's references."""
     converted: dict[str, set[str]] = {}
     for path, parsed in documents.items():
-        if parsed is None or not parsed.is_v1 or not isinstance(parsed.root, yaml.MappingNode):
+        if (
+            parsed is None
+            or parsed.recursive
+            or not parsed.is_v1
+            or not isinstance(parsed.root, yaml.MappingNode)
+        ):
             continue
         classifier = classifier_of(path, parsed.root, context)
         for name, owner in referenced_defaults(parsed.root, classifier):
@@ -78,6 +83,11 @@ def _convert(draft: Draft, names: set[str]) -> None:
     ]
     if not moved:
         return
+    names_in_block = [key.value for key, _ in block.value if isinstance(key, yaml.ScalarNode)]
+    for key, _ in moved:
+        if names_in_block.count(key.value) > 1:
+            draft.leave(f"the defaults: key '{key.value}' appears more than once", key)
+            return
     kept = len(block.value) - len(moved)
     indent = block.value[0][0].start_mark.column
     lines = draft.text.lines
