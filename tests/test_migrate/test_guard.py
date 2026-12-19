@@ -55,6 +55,28 @@ def test_untracked_file_is_refused(tmp_path: Path) -> None:
     assert refusal is not None and refusal[1] == "uncommitted_changes"
 
 
+def test_staged_rename_lists_the_new_path(tmp_path: Path) -> None:
+    root = _committed_project(tmp_path)
+    _git(root, "mv", "a.thread", "b.thread")
+
+    refusal = guard(root)
+
+    assert refusal is not None
+    assert "sales.weevr/b.thread" in refusal[0]
+    assert "->" not in refusal[0]
+
+
+def test_non_ascii_path_is_listed_as_written(tmp_path: Path) -> None:
+    root = _committed_project(tmp_path)
+    (root / "café.thread").write_text(_V1_THREAD, encoding="utf-8")
+
+    refusal = guard(root)
+
+    assert refusal is not None
+    assert "sales.weevr/café.thread" in refusal[0]
+    assert '"' not in refusal[0]
+
+
 def test_changes_outside_the_folder_do_not_count(tmp_path: Path) -> None:
     root = _committed_project(tmp_path)
     (tmp_path / "other.txt").write_text("x", encoding="utf-8")

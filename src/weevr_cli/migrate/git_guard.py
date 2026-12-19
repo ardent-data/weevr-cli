@@ -32,18 +32,35 @@ def guard(folder: Path) -> tuple[str, str] | None:
         inside = _git(folder, "rev-parse", "--is-inside-work-tree")
         if inside.returncode != 0 or inside.stdout.strip() != "true":
             return NOT_IN_GIT.format(folder=folder.name), "not_in_git"
-        status = _git(folder, "status", "--porcelain", "--untracked-files=all", "--", ".")
+        status = _git(folder, "status", "--porcelain", "-z", "--untracked-files=all", "--", ".")
     except (FileNotFoundError, OSError):
         return NOT_IN_GIT.format(folder=folder.name), "not_in_git"
     if status.returncode != 0:
         return NOT_IN_GIT.format(folder=folder.name), "not_in_git"
-    changed = [line[3:] for line in status.stdout.splitlines() if line.strip()]
+    changed = _changed_paths(status.stdout)
     if not changed:
         return None
     files = ", ".join(changed[:_SHOWN]) + (
         f" and {len(changed) - _SHOWN} more" if len(changed) > _SHOWN else ""
     )
     return UNCOMMITTED.format(folder=folder.name, files=files), "uncommitted_changes"
+
+
+def _changed_paths(porcelain: str) -> list[str]:
+    """The paths in ``git status --porcelain -z`` output, as written on disk.
+
+    Each record is ``XY path``; a rename or copy is followed by a second
+    record holding the old path, which is skipped so the new one is shown.
+    """
+    records = iter(porcelain.split("\0"))
+    paths: list[str] = []
+    for record in records:
+        if len(record) < 4:
+            continue
+        paths.append(record[3:])
+        if "R" in record[:2] or "C" in record[:2]:
+            next(records, None)
+    return paths
 
 
 def _git(folder: Path, *args: str) -> subprocess.CompletedProcess[str]:
