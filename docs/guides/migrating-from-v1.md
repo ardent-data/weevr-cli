@@ -32,7 +32,9 @@ git commit -am "Migrate to weevr 2.0"   # 5. commit
 ```
 
 Any other folder, including a 1.x project without `.weevr/cli.yaml`, has to be passed:
-`weevr migrate path/to/sales`. With no path and no project found, `migrate` stops with
+`weevr migrate path/to/sales`. A path inside a 1.x project folder stands for the whole
+project, as it does when you run `migrate` from there: `weevr migrate sales.weevr/threads`
+migrates `sales.weevr`. With no path and no project found, `migrate` stops with
 `no_v1_project`; a path that isn't a folder stops with `not_a_folder`. In a weevr 2.0 project
 with nothing left to migrate, it prints `Nothing to migrate in <project>.`
 
@@ -47,12 +49,18 @@ a later run, and the files already migrated stay as they are.
 
 In CI, `weevr migrate --check` exits 1 while anything is left to migrate.
 
+If a file can't be written (a full disk, a read-only file), `migrate` stops with
+`write_failed`. The message names that file, which is unchanged, and the files written before
+it, which are already weevr 2.0. Fix the cause and run `migrate` again to finish.
+
 ## What changes
 
 Each `.thread`, `.weave`, `.loom` and `.warp` file is migrated when it is a weevr 1.x
 document (its `config_version` is `1.x`). So is a `.yaml` or `.yml` file whose kind
-`migrate` can tell from its keys. Everything else, and anything under a folder whose name
-starts with `.` and any `.platform` file, is left alone.
+`migrate` can tell from its keys. Everything else, and any `.platform` file, is left alone.
+Folders whose name starts with `.` (such as `.git` and `.weevr`) aren't searched and don't
+appear in the report. A symlinked file is reported `unchanged` and never read or replaced, and a
+symlinked folder isn't followed, since either may point outside the project.
 
 | Rule | Change |
 |------|--------|
@@ -111,7 +119,7 @@ Next: review the changes (git diff), then run weevr validate.
 | Status | Meaning |
 |--------|---------|
 | `migrated` | The file was a weevr 1.x document and is now a weevr 2.0 one |
-| `unchanged` | Not a weevr 1.x document, not a weevr document at all, or a `.yaml` file whose kind can't be told (`CLI207`) |
+| `unchanged` | Not a weevr 1.x document, not a weevr document at all, a symlink, or a `.yaml` file whose kind can't be told (`CLI207`) |
 | `left as v1` | A weevr 1.x document `migrate` couldn't convert safely; weevr 2.0 rejects it. In JSON: `left_v1` |
 | `created` | `weevr.yaml` |
 
@@ -161,8 +169,12 @@ rules describe. Each case has its reason in the `CLI201` message:
 - **A value a rule edits spans lines, or two rules would edit the same line.** Split the
   line by hand.
 - **A line break other than `\n`, `\r\n` or `\r`** (such as U+2028). Replace it.
+- **An alias refers to the node it sits in** (`x: &a [*a]`). Write the value out.
+- **A `defaults:` key that a reference uses is written twice.** Keep one of them.
 - **The result wouldn't parse to what the rules intend.** `migrate` checks each converted
   file before writing it; the message says what differed. Convert the file by hand.
+- **The rules failed on it.** The message names the error; convert the file by hand, and
+  please report the file's shape as a weevr-cli issue.
 
 After fixing the file, run `weevr migrate` again. Only that file changes.
 

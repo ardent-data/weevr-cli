@@ -111,8 +111,8 @@ often a misspelled name. The message names the param, never its value.
 
 `left-as-version-one` · error. `weevr migrate` found a weevr 1.x document it could not convert safely, so
 the file is left exactly as it was. The message says why: for example a root written in flow
-style (`{...}`) or JSON, a key the rules edit written in quotes, or a `config_version` somewhere
-the rules don't update. weevr 2 won't load the file until it is converted by hand; the hint
+style (`{...}`) or JSON, a key the rules edit written in quotes, a `config_version` somewhere
+the rules don't update, or an alias that refers to itself. weevr 2 won't load the file until it is converted by hand; the hint
 says what to change. `migrate` exits 1 while any document is left as v1.
 
 ### CLI202
