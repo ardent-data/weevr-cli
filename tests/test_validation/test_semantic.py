@@ -11,7 +11,7 @@ from weevr.result import LoadedConfig, PlanIssue
 from tests.helpers import write_doc, write_weevr_yaml
 from weevr_cli.validation.engine import validate_file
 from weevr_cli.validation.results import ValidationIssue
-from weevr_cli.validation.semantic import check_resolved
+from weevr_cli.validation.semantic import check_resolved, check_resolved_tree
 
 
 def _write(root: Path, rel: str, text: str) -> Path:
@@ -248,3 +248,23 @@ def test_load_warning_that_names_a_file_keeps_it(
     monkeypatch.setattr(LoadedConfig, "diagnostics", property(lambda self: (located,)))
     issues = check_resolved(path, project_root=tmp_path)
     assert _codes(issues) == [("warning", "C484", "s/other.thread")]
+
+
+def test_thread_loaded_alone_reports_its_own_load_warning(tmp_path: Path) -> None:
+    path = _write(tmp_path, "s/inc.thread", _thread("silver.raw", "silver.inc", _INCLUSIVE_APPEND))
+    issues, files = check_resolved_tree(path, project_root=tmp_path)
+    assert _codes(issues) == [("warning", "C484", "s/inc.thread")]
+    assert files == frozenset({"s/inc.thread"})
+
+
+def test_weave_load_covers_the_files_of_its_threads(tmp_path: Path) -> None:
+    _write(tmp_path, "s/a.thread", _thread("silver.raw", "silver.a"))
+    _write(tmp_path, "s/b.thread", _thread("silver.a", "silver.b"))
+    path = _write(tmp_path, "w.weave", _weave("s/a.thread", "s/b.thread"))
+    _, files = check_resolved_tree(path, project_root=tmp_path)
+    assert files == frozenset({"w.weave", "s/a.thread", "s/b.thread"})
+
+
+def test_failed_load_covers_nothing(tmp_path: Path) -> None:
+    path = _write(tmp_path, "w.weave", _weave("s/missing.thread"))
+    assert check_resolved_tree(path, project_root=tmp_path) == ([], frozenset())

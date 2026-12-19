@@ -1133,11 +1133,14 @@ def test_validate_plan_checks_key_on_declared_kind(
     )
     checked: list[str] = []
 
-    def spy(path: Path, *, project_root: Path | None = None, params: object = None) -> list:
+    def spy(
+        path: Path, *, project_root: Path | None = None, params: object = None
+    ) -> tuple[list[ValidationIssue], frozenset[str]]:
         checked.append(path.relative_to(project).as_posix())
-        return []
+        # The loom's tree holds the thread, so it isn't checked on its own.
+        return [], frozenset({"staging/stg.thread"})
 
-    monkeypatch.setattr("weevr_cli.commands.validate.check_resolved", spy)
+    monkeypatch.setattr("weevr_cli.commands.validate.check_resolved_tree", spy)
     monkeypatch.setattr("weevr_cli.commands.validate.check_file", lambda *a, **k: FileCheck([], {}))
     monkeypatch.chdir(project)
     _json_validate([])
@@ -1631,3 +1634,111 @@ def test_param_is_not_called_unused_when_a_file_cannot_be_read(
     codes = [i["code"] for i in data["issues"]]
     assert "C301" in codes
     assert "CLI104" not in codes
+
+
+# A thread-level execution block loads with weevr-core's C491 warning.
+_EXECUTION_THREAD = _THREAD + "execution:\n  log_level: debug\n"
+
+
+def _load_warnings(args: list[str]) -> tuple[int, list[tuple[str, str]]]:
+    """Exit code and (code, file) of each C4xx load issue from a --json validate run."""
+    result = runner.invoke(app, ["--json", "validate", *args])
+    data = json.loads(result.stdout)
+    issues = [(i["code"], i["file"]) for i in data["issues"] if str(i["code"]).startswith("C4")]
+    return result.exit_code, issues
+
+
+def test_orphan_thread_reports_its_load_warnings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(
+        tmp_path,
+        {
+            "lone.thread": _EXECUTION_THREAD,
+            "staging/stg_customers.thread": _EXECUTION_THREAD,
+            "staging.weave": _WEAVE,
+            "daily.loom": _LOOM,
+        },
+    )
+    monkeypatch.chdir(project)
+    code, issues = _load_warnings([])
+    assert code == 0
+    assert sorted(issues) == [("C491", "lone.thread"), ("C491", "staging/stg_customers.thread")]
+
+
+def test_thread_validated_alone_reports_its_load_warnings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(tmp_path, {"lone.thread": _EXECUTION_THREAD})
+    monkeypatch.chdir(project)
+    code, issues = _load_warnings(["lone.thread"])
+    assert code == 0
+    assert issues == [("C491", "lone.thread")]
+
+
+def test_folder_run_reports_a_lone_thread_load_warnings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(tmp_path, {"sub/lone.thread": _EXECUTION_THREAD})
+    monkeypatch.chdir(project)
+    _, issues = _load_warnings(["sub"])
+    assert issues == [("C491", "sub/lone.thread")]
+
+
+def test_thread_used_by_two_weaves_reports_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(
+        tmp_path,
+        {
+            "staging/stg_customers.thread": _EXECUTION_THREAD,
+            "staging.weave": _WEAVE,
+            "other.weave": _WEAVE,
+            "daily.loom": _LOOM + "  - ref: other.weave\n",
+        },
+    )
+    monkeypatch.chdir(project)
+    _, issues = _load_warnings([])
+    assert issues == [("C491", "staging/stg_customers.thread")]
+
+
+def test_thread_under_a_failing_weave_reports_its_own_warnings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    broken = _WEAVE + "  - ref: staging/missing.thread\n"
+    project = _make_project(
+        tmp_path,
+        {"staging/stg_customers.thread": _EXECUTION_THREAD, "staging.weave": broken},
+    )
+    monkeypatch.chdir(project)
+    code, issues = _load_warnings([])
+    assert code == 1
+    assert ("C491", "staging/stg_customers.thread") in issues
+
+
+def test_strict_fails_on_a_lone_thread_load_warning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(tmp_path, {"lone.thread": _EXECUTION_THREAD})
+    monkeypatch.chdir(project)
+    result = runner.invoke(app, ["--json", "validate", "--strict", "lone.thread"])
+    assert result.exit_code == 1
+    assert [i["code"] for i in json.loads(result.stdout)["issues"]] == ["C491"]
+
+
+def test_thread_with_a_load_error_gets_no_second_load(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(tmp_path, {"bad.thread": _EXECUTION_THREAD + "write:\n  mode: bogus\n"})
+    monkeypatch.chdir(project)
+    calls: list[Path] = []
+    real = validate_cmd.check_resolved
+
+    def counting(path: Path, **kwargs: object) -> object:
+        calls.append(path)
+        return real(path, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(validate_cmd, "check_resolved", counting)
+    code, _ = _load_warnings(["bad.thread"])
+    assert code == 1
+    assert calls == []

@@ -15,32 +15,43 @@ from typing import Any
 from weevr.diagnostics import diagnostic as make_diagnostic
 
 from weevr_cli.validation.engine import LOAD_FAILURES, display_path, issue_from_diagnostic
-from weevr_cli.validation.resolved import load_resolved, node_files, weave_files
+from weevr_cli.validation.resolved import load_resolved, node_files, tree_files, weave_files
 from weevr_cli.validation.results import ValidationIssue
 
 
 def check_resolved(
     path: Path, *, project_root: Path | None = None, params: dict[str, Any] | None = None
 ) -> list[ValidationIssue]:
-    """Report a weave or loom's load warnings and the engine's plan-time checks.
+    """Report a file's load warnings and, for a weave or loom, the engine's plan-time checks.
+
+    See :func:`check_resolved_tree`, which also returns the files the load covered.
+    """
+    return check_resolved_tree(path, project_root=project_root, params=params)[0]
+
+
+def check_resolved_tree(
+    path: Path, *, project_root: Path | None = None, params: dict[str, Any] | None = None
+) -> tuple[list[ValidationIssue], frozenset[str]]:
+    """Report a file's load warnings and the engine's plan-time checks.
 
     Call this only for files that already passed :func:`validate_file`; a file
     that fails to load here returns no issues, since that failure is already
     reported.
 
     Args:
-        path: The ``.weave`` or ``.loom`` file.
+        path: The ``.thread``, ``.weave`` or ``.loom`` file.
         project_root: The project root.
         params: The param values the file passed validation with.
 
     Returns:
         Issues on the file the thread or weave they concern is written in,
-        or on ``path`` when that can't be told.
+        or on ``path`` when that can't be told; and every file the loaded
+        tree is written in (empty when the load fails).
     """
     try:
         loaded = load_resolved(path, project_root=project_root, params=params)
     except LOAD_FAILURES:
-        return []
+        return [], frozenset()
 
     loaded_file = display_path(path, project_root)
     weave_paths = weave_files(loaded, project_root=project_root)
@@ -72,4 +83,4 @@ def check_resolved(
         issue.message = plan_issue.message
         issues.append(issue)
 
-    return issues
+    return issues, tree_files(loaded, project_root=project_root)
