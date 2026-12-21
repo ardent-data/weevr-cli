@@ -1866,3 +1866,89 @@ def test_lone_thread_does_not_report_a_connection_its_weave_declares(
     monkeypatch.chdir(project)
     assert _codes(["staging/stg_customers.thread"]) == (0, [])
     assert _codes([]) == (0, [])
+
+
+_UNDECLARED_THREAD = _CONNECTION_THREAD.replace("connection: bronze", "connection: nope")
+_MIXED_WEAVE = _CONNECTION_WEAVE.replace(
+    "workspace: ws", "workspace: 11111111-1111-1111-1111-111111111111"
+)
+
+
+@pytest.mark.parametrize(
+    "args", [pytest.param(["staging.weave"], id="weave"), pytest.param([], id="project-scan")]
+)
+def test_undeclared_connection_fails_on_the_thread(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, args: list[str]
+) -> None:
+    project = _make_project(
+        tmp_path,
+        {"staging/stg_customers.thread": _UNDECLARED_THREAD, "staging.weave": _CONNECTION_WEAVE},
+    )
+    monkeypatch.chdir(project)
+    code, issues = _codes(args)
+    assert code == 1
+    assert set(issues) == {("error", "R201", "staging/stg_customers.thread")}
+
+
+def test_undeclared_connection_fails_under_a_loom(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(
+        tmp_path,
+        {
+            "staging/stg_customers.thread": _UNDECLARED_THREAD,
+            "staging.weave": _CONNECTION_WEAVE,
+            "daily.loom": _LOOM,
+        },
+    )
+    monkeypatch.chdir(project)
+    code, issues = _codes(["daily.loom"])
+    assert code == 1
+    assert set(issues) == {("error", "R201", "staging/stg_customers.thread")}
+
+
+def test_connection_mixing_a_guid_and_a_name_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(
+        tmp_path,
+        {"staging/stg_customers.thread": _CONNECTION_THREAD, "staging.weave": _MIXED_WEAVE},
+    )
+    monkeypatch.chdir(project)
+    code, issues = _codes(["staging.weave"])
+    assert code == 1
+    assert issues == [("error", "R207", "staging/stg_customers.thread")]
+
+
+def test_weave_over_a_mount_path_write_passes_with_a_warning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(
+        tmp_path,
+        {"staging/stg_customers.thread": _FUSE_THREAD, "staging.weave": _WEAVE},
+    )
+    monkeypatch.chdir(project)
+    assert _codes(["staging.weave"]) == (0, [("warning", "R206", "staging/stg_customers.thread")])
+
+
+_TABLE_THREAD = (
+    'config_version: "2.0"\n'
+    "sources:\n  raw:\n    type: delta\n    table: bronze_raw\n"
+    "target:\n  table: silver_raw\n"
+)
+
+
+def test_table_only_project_validates_clean(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(
+        tmp_path,
+        {
+            "staging/stg_customers.thread": _TABLE_THREAD,
+            "staging.weave": _WEAVE,
+            "daily.loom": _LOOM,
+        },
+    )
+    monkeypatch.chdir(project)
+    data = _json_validate([])
+    assert (data["exit_code"], data["issues"]) == (0, [])
