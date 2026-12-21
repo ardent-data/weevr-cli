@@ -1149,7 +1149,7 @@ wheels = [
 
 [[package]]
 name = "weevr-cli"
-version = "3.0.0-alpha.4"
+version = "3.0.0a4"
 source = { editable = "." }
 dependencies = [
     { name = "azure-identity" },
@@ -1185,7 +1185,7 @@ requires-dist = [
     { name = "pyyaml", specifier = ">=6.0,<7.0" },
     { name = "rich", specifier = ">=13.0.0" },
     { name = "typer", specifier = ">=0.15.0" },
-    { name = "weevr-core", specifier = "==2.0.0a3" },
+    { name = "weevr-core", specifier = "==2.0.0a4" },
 ]
 
 [package.metadata.requires-dev]
@@ -1204,14 +1204,14 @@ docs = [
 
 [[package]]
 name = "weevr-core"
-version = "2.0.0a3"
+version = "2.0.0a4"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "packaging" },
     { name = "pydantic" },
     { name = "pyyaml" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/9f/f5/98a4c3c3a4ea2d90ef9d3a44cb9e8e57a18821d862c684b9c146e228d638/weevr_core-2.0.0a3.tar.gz", hash = "sha256:72756e3532e9a3b0c371d7d9b8392672b33677f9998dc715f11cb554a71b0daf", size = 221653, upload-time = "2026-11-28T04:08:57.841Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/36/8d/a53f12e49a7f62e317c34d00b584dab6418702c11c755fb2dee21562e8f4/weevr_core-2.0.0a4.tar.gz", hash = "sha256:ad59f5ececafae7021aa395fc7d7bbbd14c5d2deb2714e84f4476cc58e423844", size = 309321, upload-time = "2026-12-21T18:36:40.944Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ab/2e/8063646c3ecb0fc75cdaf2467e6edcdde7f18ddd8a84c11b5a0d97997ca3/weevr_core-2.0.0a3-py3-none-any.whl", hash = "sha256:4b9a591a8f87feeab9ff363bc1b598f1b1467a53c9a09aff63b0c2c95b7be6b2", size = 257581, upload-time = "2026-11-28T04:08:55.597Z" },
+    { url = "https://files.pythonhosted.org/packages/64/77/77c32b6b5b9580a8c2508da98c538ca0066ee80b942ca3f2621c304c561c/weevr_core-2.0.0a4-py3-none-any.whl", hash = "sha256:7113b8210b4f7e74a5fbae3a25a97bf92e315f601fb7db62960b9b54b889801e", size = 359389, upload-time = "2026-12-21T18:36:39.06Z" },
 ]

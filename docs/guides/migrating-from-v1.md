@@ -89,12 +89,6 @@ A reference to any other `defaults:` key is a fallback.
 Rules 8, 11 and 12 read only a file's root blocks; the `defaults:` and `execution:` of an
 inline weave or thread stay as they are.
 
-!!! note "Telemetry with weevr-core 2.0.0a3"
-    Rule 12 writes the `telemetry:` block of the weevr 2.0 schema. weevr-core 2.0.0a3, the
-    version weevr-cli 3.0.0-alpha.3 validates with, accepts the block but doesn't act on it
-    yet: until a later weevr-core alpha, a migrated `telemetry.level` or `telemetry.spans`
-    has no effect when the project runs.
-
 ## Reading the report
 
 The report lists each file `migrate` changed and why, then any issues by file:

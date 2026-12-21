@@ -598,7 +598,7 @@ def test_validate_load_warnings_become_issues_not_log_lines(
     project = _make_project(
         tmp_path,
         {
-            "staging/stg_customers.thread": _THREAD + "execution: {trace: true}\n",
+            "staging/stg_customers.thread": _THREAD + "execution: {max_parallel_threads: 2}\n",
             "staging.weave": _WEAVE,
             "daily.loom": _LOOM,
         },
@@ -1636,7 +1636,7 @@ def test_param_is_not_called_unused_when_a_file_cannot_be_read(
 
 
 # A thread-level execution block loads with weevr-core's C491 warning.
-_EXECUTION_THREAD = _THREAD + "execution:\n  log_level: debug\n"
+_EXECUTION_THREAD = _THREAD + "execution:\n  max_parallel_threads: 2\n"
 
 
 def _load_warnings(args: list[str]) -> tuple[int, list[tuple[str, str]]]:
