@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.0.0-alpha.5](https://github.com/ardent-data/weevr-cli/compare/weevr-cli-v3.0.0-alpha.4...weevr-cli-v3.0.0-alpha.5) (2026-12-21)
+
+
+### Features
+
+* **validate:** report info diagnostics and connection codes ([#103](https://github.com/ardent-data/weevr-cli/issues/103)) ([0cc79f4](https://github.com/ardent-data/weevr-cli/commit/0cc79f4b5ac46f3f1791cb68867fea4bdf1244a9))
+
+
+### Bug Fixes
+
+* **deps:** require weevr-core 2.0.0a4 ([#101](https://github.com/ardent-data/weevr-cli/issues/101)) ([d56ea33](https://github.com/ardent-data/weevr-cli/commit/d56ea3396447fbf193a2b0ef04b610b3a431cff0))
+
 ## [3.0.0-alpha.4](https://github.com/ardent-data/weevr-cli/compare/weevr-cli-v3.0.0-alpha.3...weevr-cli-v3.0.0-alpha.4) (2026-12-19)
 
 

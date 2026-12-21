@@ -1,6 +1,6 @@
 [project]
 name = "weevr-cli"
-version = "3.0.0-alpha.4"
+version = "3.0.0-alpha.5"
 description = "CLI for managing weevr projects — scaffolding, validation, and deployment to Microsoft Fabric."
 readme = "README.md"
 license = "Apache-2.0"
