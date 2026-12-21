@@ -5,6 +5,12 @@
 - **Requires weevr-core 2.0.0a4.** weevr-core 2.0.0a4 applies the `telemetry:` block, so a
   `telemetry.level` or `telemetry.spans` that `weevr migrate` wrote now takes effect when the
   project runs.
+- **Info diagnostics and connection codes.** An info diagnostic from weevr-core is now shown as
+  `info`, not as a warning: it is counted under `info` in the summary and in `--json` (a new
+  `info` key), and never fails `validate`, `--strict` or pre-deploy validation. Connection
+  problems from weevr-core's connection registry show with their codes, such as `R201`,
+  `R206` and `R207`; a thread no weave loads now reports `R206` too. See
+  [Connection codes](cli/diagnostics.md#connection-codes).
 
 ## 3.0.0-alpha.4 (pre-release)
 

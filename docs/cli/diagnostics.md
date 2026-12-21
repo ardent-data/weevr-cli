@@ -23,6 +23,8 @@ staging/stg_customers.thread
 5 files checked, 1 errors, 2 warnings
 ```
 
+The summary adds an info count (`, 1 info`) when there are info issues.
+
 ## JSON output
 
 `weevr --json validate` prints a summary and the issues:
@@ -32,6 +34,7 @@ staging/stg_customers.thread
   "valid": false,
   "errors": 1,
   "warnings": 0,
+  "info": 0,
   "files_checked": 5,
   "issues": [
     {
@@ -53,7 +56,7 @@ staging/stg_customers.thread
 
 | Key | Meaning |
 |---|---|
-| `severity` | `error` or `warning`. `--strict` turns warnings into errors. |
+| `severity` | `error`, `warning` or `info`. Only errors fail `validate`; `--strict` turns warnings into errors and leaves `info` as it is. |
 | `file` | The file the problem is in, relative to the project root. |
 | `message` | What is wrong. Wording may change between releases; match on `code`. |
 | `location` | The value's path in the file, dotted (`target.mapping_mode`), or `null`. |
@@ -69,6 +72,17 @@ To list only one kind of problem, filter on the code:
 ```bash
 weevr --json validate | jq '.issues[] | select(.code == "P101")'
 ```
+
+The top-level `errors`, `warnings` and `info` keys count the issues of each severity.
+
+## Connection codes
+
+weevr-core reports connection problems with `R2xx` codes, for example `R201` (a source or target
+names a connection no scope declares), `R206` (a target or export path in `/lakehouse/` mount
+form) and `R207` (a connection mixes a name and a GUID). For now they come with their file but
+no line or pointer, so the text output shows `-:-` for them. A thread no weave or loom loads
+reports `R206` from its own file; `R202` (a connection the thread doesn't declare) is not shown
+for it, since the weave it runs under may declare that connection.
 
 ## Warnings that are errors at run time
 
