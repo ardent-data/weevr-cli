@@ -11,6 +11,9 @@
   problems from weevr-core's connection registry show with their codes, such as `R201`,
   `R206` and `R207`; a thread no weave loads now reports `R206` too. See
   [Connection codes](cli/diagnostics.md#connection-codes).
+- **Telemetry blocks are checked.** `validate` warns with `C494` when a thread or weave sets a
+  telemetry option that only the run's root applies, and accepts the `eventhouse` and `otlp`
+  sink types. See [Telemetry settings](cli/diagnostics.md#telemetry-settings).
 
 ## 3.0.0-alpha.4 (pre-release)
 
