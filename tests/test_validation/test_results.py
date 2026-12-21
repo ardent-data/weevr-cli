@@ -141,7 +141,35 @@ def test_issue_from_diagnostic_severity_override_and_info() -> None:
         "warning"
     )
     info = _diag(severity=Severity.INFO)
-    assert ValidationIssue.from_diagnostic(info, file="t").severity == "warning"
+    assert ValidationIssue.from_diagnostic(info, file="t").severity == "info"
+    assert ValidationIssue.from_diagnostic(info, file="t", severity="warning").severity == (
+        "warning"
+    )
+    warning = _diag(severity=Severity.WARNING)
+    assert ValidationIssue.from_diagnostic(warning, file="t").severity == "warning"
+
+
+def test_info_issues_are_counted_and_never_fail() -> None:
+    issues = [
+        ValidationIssue(severity="info", message="Note", file="a.thread"),
+        ValidationIssue(severity="warning", message="Orphan", file="b.thread"),
+    ]
+    result = ValidationResult(issues=issues, files_checked=2)
+    assert [i.message for i in result.infos] == ["Note"]
+    assert result.is_valid is True
+    data = result.to_dict()
+    assert (data["errors"], data["warnings"], data["info"]) == (0, 1, 1)
+
+
+def test_strict_leaves_info_alone() -> None:
+    issues = [
+        ValidationIssue(severity="info", message="Note", file="a.thread"),
+        ValidationIssue(severity="warning", message="Orphan", file="b.thread"),
+    ]
+    result = ValidationResult(issues=issues, files_checked=2)
+    result.apply_strict()
+    assert [i.severity for i in result.issues] == ["info", "error"]
+    assert result.to_dict()["info"] == 1
 
 
 def test_plain_issue_dict_has_every_key() -> None:

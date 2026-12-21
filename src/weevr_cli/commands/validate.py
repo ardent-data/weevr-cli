@@ -117,7 +117,7 @@ def _loom_supplied_column_sets(
 
 def _render_rich(result: ValidationResult, state: AppState) -> None:
     """Render validation results as one line per issue, grouped by file."""
-    if result.is_valid and not result.warnings:
+    if result.is_valid and not result.warnings and not result.infos:
         state.console.print(
             f"[green]Validation passed[/green] ({result.files_checked} files checked)"
         )
@@ -126,10 +126,11 @@ def _render_rich(result: ValidationResult, state: AppState) -> None:
     print_issues(result.issues, state.console)
 
     # Summary
+    info = f", [cyan]{len(result.infos)} info[/cyan]" if result.infos else ""
     state.console.print(
         f"\n{result.files_checked} files checked, "
         f"[red]{len(result.errors)} errors[/red], "
-        f"[yellow]{len(result.warnings)} warnings[/yellow]"
+        f"[yellow]{len(result.warnings)} warnings[/yellow]{info}"
     )
 
 
