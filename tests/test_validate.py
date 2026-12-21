@@ -1952,3 +1952,146 @@ def test_table_only_project_validates_clean(
     monkeypatch.chdir(project)
     data = _json_validate([])
     assert (data["exit_code"], data["issues"]) == (0, [])
+
+
+def _by_code(data: dict, *codes: str) -> list[tuple[str, str, str, bool]]:
+    """(severity, code, file, has a line) of each issue with one of ``codes``, sorted."""
+    return sorted(
+        (i["severity"], i["code"], i["file"], i["line"] is not None)
+        for i in data["issues"]
+        if i["code"] in codes
+    )
+
+
+def _thread_with(name: str, extra: str) -> str:
+    return _TABLE_THREAD.replace("silver_raw", name) + extra
+
+
+_TWO_THREAD_WEAVE = 'config_version: "2.0"\nthreads:\n  - ref: s/a.thread\n  - ref: s/b.thread\n'
+
+
+def test_telemetry_settings_below_the_run_root_warn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(
+        tmp_path,
+        {
+            "s/a.thread": _thread_with("a", "telemetry:\n  level: debug\n"),
+            "s/b.thread": _thread_with("b", "telemetry:\n  sinks:\n    out:\n      type: stdout\n"),
+            "w.weave": _TWO_THREAD_WEAVE + "telemetry:\n  redact: false\n",
+            "l.loom": 'config_version: "2.0"\nweaves:\n  - ref: w.weave\n',
+        },
+    )
+    monkeypatch.chdir(project)
+    data = _json_validate([])
+    assert data["exit_code"] == 0
+    assert _by_code(data, "C494") == [
+        ("warning", "C494", "s/a.thread", False),
+        ("warning", "C494", "s/b.thread", False),
+        ("warning", "C494", "w.weave", False),
+    ]
+
+
+def test_telemetry_level_on_a_thread_run_alone_is_fine(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(
+        tmp_path,
+        {
+            "s/a.thread": _thread_with("a", "telemetry:\n  level: debug\n"),
+            "s/b.thread": _thread_with("b", ""),
+            "w.weave": _TWO_THREAD_WEAVE,
+        },
+    )
+    monkeypatch.chdir(project)
+    assert _by_code(_json_validate(["s/a.thread"]), "C494") == []
+
+
+_SINK_LOOM = (
+    'config_version: "2.0"\n'
+    "telemetry:\n"
+    "  sinks:\n"
+    "    kusto:\n"
+    "      type: eventhouse\n"
+    "      uri: https://x.kusto.fabric.microsoft.com\n"
+    "      database: logs\n"
+    "    otel:\n"
+    "      type: otlp\n"
+    "      endpoint: https://otel.example:4318\n"
+    "weaves:\n  - ref: staging.weave\n"
+)
+
+
+def _sink_project(tmp_path: Path, loom: str) -> Path:
+    return _make_project(
+        tmp_path,
+        {"staging/stg_customers.thread": _TABLE_THREAD, "staging.weave": _WEAVE, "l.loom": loom},
+    )
+
+
+def test_eventhouse_and_otlp_sinks_validate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(_sink_project(tmp_path, _SINK_LOOM))
+    data = _json_validate(["l.loom"])
+    assert (data["exit_code"], data["issues"]) == (0, [])
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        pytest.param("uri: https://", "uri: http://", id="http-uri"),
+        pytest.param(
+            "      database: logs\n",
+            '      database: logs\n      records_table: "bad table!"\n',
+            id="bad-table-name",
+        ),
+    ],
+)
+def test_bad_eventhouse_sink_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, old: str, new: str
+) -> None:
+    monkeypatch.chdir(_sink_project(tmp_path, _SINK_LOOM.replace(old, new)))
+    data = _json_validate(["l.loom"])
+    assert data["exit_code"] == 1
+    assert _by_code(data, "C105") == [("error", "C105", "l.loom", True)]
+
+
+def test_renamed_execution_keys_fail(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _make_project(
+        tmp_path, {"t.thread": _thread_with("t", "execution:\n  log_level: debug\n  trace: true\n")}
+    )
+    monkeypatch.chdir(project)
+    data = _json_validate(["t.thread"])
+    assert data["exit_code"] == 1
+    assert _by_code(data, "C112") == [
+        ("error", "C112", "t.thread", True),
+        ("error", "C112", "t.thread", True),
+    ]
+
+
+@pytest.mark.parametrize(
+    "args", [pytest.param([], id="project-scan"), pytest.param(["s/a.thread"], id="thread")]
+)
+def test_inherited_default_error_is_reported_once_where_declared(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, args: list[str]
+) -> None:
+    project = _make_project(
+        tmp_path,
+        {
+            "s/a.thread": _thread_with("a", ""),
+            "s/b.thread": _thread_with("b", ""),
+            "w.weave": _TWO_THREAD_WEAVE,
+        },
+    )
+    with (project / "weevr.yaml").open("a") as f:
+        f.write("defaults:\n  target:\n    audit_columns:\n      loaded_at: 5\n")
+    monkeypatch.chdir(project)
+    data = _json_validate(args)
+    assert data["exit_code"] == 1
+    errors = [
+        (i["code"], i["file"], i["line"] is not None)
+        for i in data["issues"]
+        if i["severity"] == "error"
+    ]
+    assert errors == [("C102", "weevr.yaml", True)]
