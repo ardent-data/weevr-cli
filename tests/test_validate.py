@@ -1802,3 +1802,67 @@ def test_summary_has_no_info_count_without_info(
     result = runner.invoke(app, ["validate"])
     assert result.exit_code == 0
     assert "info" not in result.output.rstrip().splitlines()[-1]
+
+
+def _codes(args: list[str]) -> tuple[int, list[tuple[str, str, str]]]:
+    """Exit code and (severity, code, file) of each R2xx issue from a --json validate run."""
+    result = runner.invoke(app, ["--json", "validate", *args])
+    data = json.loads(result.stdout)
+    issues = [
+        (i["severity"], i["code"], i["file"])
+        for i in data["issues"]
+        if str(i["code"]).startswith("R2")
+    ]
+    return result.exit_code, issues
+
+
+def test_orphan_thread_reports_a_mount_path_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(tmp_path, {"lone.thread": _FUSE_THREAD})
+    monkeypatch.chdir(project)
+    assert _codes([]) == (0, [("warning", "R206", "lone.thread")])
+
+
+def test_thread_validated_alone_reports_a_mount_path_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(tmp_path, {"lone.thread": _FUSE_THREAD})
+    monkeypatch.chdir(project)
+    assert _codes(["lone.thread"]) == (0, [("warning", "R206", "lone.thread")])
+
+
+def test_thread_under_a_weave_reports_a_mount_path_write_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(
+        tmp_path,
+        {"staging/stg_customers.thread": _FUSE_THREAD, "staging.weave": _WEAVE},
+    )
+    monkeypatch.chdir(project)
+    _, issues = _codes([])
+    assert issues == [("warning", "R206", "staging/stg_customers.thread")]
+
+
+_CONNECTION_THREAD = (
+    'config_version: "2.0"\n'
+    "sources:\n  raw:\n    type: delta\n    connection: bronze\n    table: raw\n"
+    "target:\n  table: out\n"
+)
+_CONNECTION_WEAVE = (
+    'config_version: "2.0"\n'
+    "connections:\n  bronze:\n    type: onelake\n    workspace: ws\n    lakehouse: lh\n"
+    "threads:\n  - ref: staging/stg_customers.thread\n"
+)
+
+
+def test_lone_thread_does_not_report_a_connection_its_weave_declares(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(
+        tmp_path,
+        {"staging/stg_customers.thread": _CONNECTION_THREAD, "staging.weave": _CONNECTION_WEAVE},
+    )
+    monkeypatch.chdir(project)
+    assert _codes(["staging/stg_customers.thread"]) == (0, [])
+    assert _codes([]) == (0, [])
