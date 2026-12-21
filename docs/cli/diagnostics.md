@@ -84,6 +84,18 @@ no line or pointer, so the text output shows `-:-` for them. A thread no weave o
 reports `R206` from its own file; `R202` (a connection the thread doesn't declare) is not shown
 for it, since the weave it runs under may declare that connection.
 
+## Telemetry settings
+
+A run applies telemetry settings only from the config it runs (and the project), so weevr-core
+warns with `C494` (`telemetry-setting-ignored`) when a config below the run's root sets one: a
+thread's `telemetry.level` under a weave, a weave's `telemetry.redact` under a loom, or
+`telemetry.sinks` anywhere but the root. The warning is on the thread or weave that sets it,
+without a line. A thread or weave validated on its own is the run's root, so it gets none.
+
+The `execution.log_level` and `execution.trace` keys of weevr 1.x fail with `C112`
+(`renamed-key`), which names the `telemetry:` key each became (`telemetry.level`,
+`telemetry.spans`). `weevr migrate` moves them for a 1.x project.
+
 ## Warnings that are errors at run time
 
 Validation runs without a Fabric run context, so two of weevr-core's errors are reported as
