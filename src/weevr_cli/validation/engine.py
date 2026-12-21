@@ -263,19 +263,31 @@ def dedupe_issues(issues: list[ValidationIssue]) -> list[ValidationIssue]:
     """Drop repeated issues, keeping the first of each.
 
     A broken thread is reported when it is validated and again for every
-    weave that references it; all of those name the thread's file.
+    weave that references it; all of those name the thread's file. An issue
+    with a pointer is the same issue wherever it was found, so its message is
+    left out of the comparison: weevr-core words one finding differently from
+    a loom's load and from a weave's (the lookup chain it names).
     """
     seen: set[tuple[object, ...]] = set()
     unique: list[ValidationIssue] = []
     for issue in issues:
-        key = (
-            issue.severity,
-            issue.code,
-            issue.file,
-            issue.location,
-            issue.line,
-            issue.message,
-        )
+        if issue.pointer:
+            key: tuple[object, ...] = (
+                issue.severity,
+                issue.code,
+                issue.file,
+                issue.pointer,
+                issue.line,
+            )
+        else:
+            key = (
+                issue.severity,
+                issue.code,
+                issue.file,
+                issue.location,
+                issue.line,
+                issue.message,
+            )
         if key not in seen:
             seen.add(key)
             unique.append(issue)

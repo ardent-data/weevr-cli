@@ -309,6 +309,25 @@ def test_dedupe_issues_keeps_different_codes_and_lines() -> None:
     assert dedupe_issues([a, b, c, a]) == [a, b, c]
 
 
+def test_dedupe_issues_merges_same_pointer_with_different_messages() -> None:
+    a = ValidationIssue("error", "via loom", "t.thread", code="R201", pointer="/sources/raw/c")
+    b = ValidationIssue("error", "via weave", "t.thread", code="R201", pointer="/sources/raw/c")
+    assert dedupe_issues([a, b]) == [a]
+
+
+def test_dedupe_issues_keeps_pointerless_issues_with_different_messages() -> None:
+    a = ValidationIssue("error", "via loom", "t.thread", code="R201")
+    b = ValidationIssue("error", "via weave", "t.thread", code="R201")
+    assert dedupe_issues([a, b]) == [a, b]
+
+
+def test_dedupe_issues_keeps_different_pointers_and_lines() -> None:
+    a = ValidationIssue("error", "m", "t.thread", code="C103", pointer="/a", line=4)
+    b = ValidationIssue("error", "m", "t.thread", code="C103", pointer="/b", line=4)
+    c = ValidationIssue("error", "m", "t.thread", code="C103", pointer="/a", line=9)
+    assert dedupe_issues([a, b, c]) == [a, b, c]
+
+
 @pytest.mark.parametrize("ref", ['"/"', '""', "../outside.thread", "/staging/a.thread"])
 def test_bad_ref_forms_are_reported_on_the_weave(tmp_path: Path, ref: str) -> None:
     _write(tmp_path, "staging/a.thread", GOOD_THREAD)
