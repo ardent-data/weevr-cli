@@ -88,7 +88,11 @@ def test_inline_thread_issue_goes_on_weave_file(tmp_path: Path) -> None:
 
 
 def test_thread_scoped_execution_is_warning(tmp_path: Path) -> None:
-    _write(tmp_path, "s/a.thread", _thread("silver.raw", "silver.a", "execution: {trace: true}\n"))
+    _write(
+        tmp_path,
+        "s/a.thread",
+        _thread("silver.raw", "silver.a", "execution: {max_parallel_threads: 2}\n"),
+    )
     path = _write(tmp_path, "w.weave", _weave("s/a.thread"))
     issues = check_resolved(path, project_root=tmp_path)
     assert [(i.severity, i.code, i.file) for i in issues] == [("warning", "C491", "s/a.thread")]

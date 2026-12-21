@@ -74,12 +74,12 @@ def locate_project(start: Path | None = None) -> ProjectLocation:
         ``Root``, ``V1Layout`` or ``NotFound``. Never raises.
     """
     # Imported here: weevr-core is slow to import and every command runs this.
-    from weevr.config import LocalConfigLocation, find_project_root
+    from weevr.config import LocalSource, find_project_root
 
     try:
         current = (start if start is not None else Path.cwd()).resolve()
-        found = find_project_root(LocalConfigLocation(current))
-        root = found.path.resolve() if isinstance(found, LocalConfigLocation) else None
+        found = find_project_root(LocalSource(current))
+        root = found.path.resolve() if isinstance(found, LocalSource) else None
 
         while current != root:
             if is_v1_layout(current):
