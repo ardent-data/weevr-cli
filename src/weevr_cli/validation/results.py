@@ -42,6 +42,9 @@ class ValidationIssue:
         pointer: JSON pointer to the value within ``file``.
         hint: What to change, when known.
         docs_url: Where the code is documented.
+        pointer_in_file: Whether ``pointer`` points into ``file``. False when
+            the issue was placed on another file (the one being checked)
+            because weevr-core named none. Not part of the JSON output.
     """
 
     severity: Severity
@@ -55,10 +58,16 @@ class ValidationIssue:
     pointer: str | None = None
     hint: str | None = None
     docs_url: str | None = None
+    pointer_in_file: bool = field(default=False, repr=False)
 
     @classmethod
     def from_diagnostic(
-        cls, diagnostic: Diagnostic, *, file: str, severity: Severity | None = None
+        cls,
+        diagnostic: Diagnostic,
+        *,
+        file: str,
+        severity: Severity | None = None,
+        pointer_in_file: bool = False,
     ) -> ValidationIssue:
         """Build an issue from one of weevr-core's diagnostics.
 
@@ -67,6 +76,7 @@ class ValidationIssue:
             file: The file to report it on, as shown to the user.
             severity: Overrides the diagnostic's severity, which is kept
                 otherwise (``error``, ``warning`` or ``info``).
+            pointer_in_file: Whether ``file`` is the file the diagnostic names.
 
         Returns:
             The issue.
@@ -85,6 +95,7 @@ class ValidationIssue:
             pointer=diagnostic.pointer,
             hint=diagnostic.hint or None,
             docs_url=diagnostic.docs_url,
+            pointer_in_file=pointer_in_file,
         )
 
     def to_dict(self) -> dict[str, Any]:

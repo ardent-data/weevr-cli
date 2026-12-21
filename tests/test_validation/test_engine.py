@@ -14,7 +14,12 @@ from weevr.errors import ConfigSchemaError
 
 from tests.helpers import write_doc, write_weevr_yaml
 from weevr_cli.validation import engine
-from weevr_cli.validation.engine import dedupe_issues, undefined_column_set, validate_file
+from weevr_cli.validation.engine import (
+    dedupe_issues,
+    issue_from_diagnostic,
+    undefined_column_set,
+    validate_file,
+)
 from weevr_cli.validation.results import ValidationIssue
 
 GOOD_THREAD = (
@@ -310,9 +315,42 @@ def test_dedupe_issues_keeps_different_codes_and_lines() -> None:
 
 
 def test_dedupe_issues_merges_same_pointer_with_different_messages() -> None:
-    a = ValidationIssue("error", "via loom", "t.thread", code="R201", pointer="/sources/raw/c")
-    b = ValidationIssue("error", "via weave", "t.thread", code="R201", pointer="/sources/raw/c")
+    a = ValidationIssue(
+        "error", "via loom", "t.thread", code="R201", pointer="/sources/raw/c", pointer_in_file=True
+    )
+    b = ValidationIssue(
+        "error",
+        "via weave",
+        "t.thread",
+        code="R201",
+        pointer="/sources/raw/c",
+        pointer_in_file=True,
+    )
     assert dedupe_issues([a, b]) == [a]
+
+
+def test_dedupe_issues_keeps_fallback_issues_with_different_messages() -> None:
+    """A pointer into another file (the issue was placed on the loaded file) isn't a key."""
+    a = ValidationIssue("warning", "thread one", "l.loom", code="C491", pointer="/execution")
+    b = ValidationIssue("warning", "thread two", "l.loom", code="C491", pointer="/execution")
+    assert dedupe_issues([a, b]) == [a, b]
+
+
+def test_issue_from_diagnostic_marks_whether_the_pointer_is_in_its_file(tmp_path: Path) -> None:
+    thread = tmp_path / "t.thread"
+    thread.write_text("x: 1\n")
+    own = Diagnostic(
+        code="C491", name="n", severity=Severity.WARNING, category=Category.CONFIG,
+        message="m", file=str(thread), pointer="/execution",
+    )  # fmt: skip
+    placed = Diagnostic(
+        code="C491", name="n", severity=Severity.WARNING, category=Category.CONFIG,
+        message="m", file=None, pointer="/execution",
+    )  # fmt: skip
+    a = issue_from_diagnostic(own, fallback="l.loom", project_root=tmp_path)
+    b = issue_from_diagnostic(placed, fallback="l.loom", project_root=tmp_path)
+    assert (a.file, a.pointer_in_file) == ("t.thread", True)
+    assert (b.file, b.pointer_in_file) == ("l.loom", False)
 
 
 def test_dedupe_issues_keeps_pointerless_issues_with_different_messages() -> None:
@@ -322,9 +360,12 @@ def test_dedupe_issues_keeps_pointerless_issues_with_different_messages() -> Non
 
 
 def test_dedupe_issues_keeps_different_pointers_and_lines() -> None:
-    a = ValidationIssue("error", "m", "t.thread", code="C103", pointer="/a", line=4)
-    b = ValidationIssue("error", "m", "t.thread", code="C103", pointer="/b", line=4)
-    c = ValidationIssue("error", "m", "t.thread", code="C103", pointer="/a", line=9)
+    def issue(pointer: str, line: int) -> ValidationIssue:
+        return ValidationIssue(
+            "error", "m", "t.thread", code="C103", pointer=pointer, line=line, pointer_in_file=True
+        )
+
+    a, b, c = issue("/a", 4), issue("/b", 4), issue("/a", 9)
     assert dedupe_issues([a, b, c]) == [a, b, c]
 
 
