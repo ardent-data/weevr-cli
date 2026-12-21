@@ -1,5 +1,11 @@
 # Release Notes
 
+## 3.0.0-alpha.5 (pre-release)
+
+- **Requires weevr-core 2.0.0a4.** weevr-core 2.0.0a4 applies the `telemetry:` block, so a
+  `telemetry.level` or `telemetry.spans` that `weevr migrate` wrote now takes effect when the
+  project runs.
+
 ## 3.0.0-alpha.4 (pre-release)
 
 - **Breaking: `.weevr/deploy-ignore` is no longer read.** While the file exists,
