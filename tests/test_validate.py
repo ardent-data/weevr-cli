@@ -12,6 +12,7 @@ from typer.testing import CliRunner
 from tests.helpers import write_doc, write_weevr_yaml
 from weevr_cli.cli import app
 from weevr_cli.commands import validate as validate_cmd
+from weevr_cli.validation import engine as validate_engine
 from weevr_cli.validation.engine import FileCheck
 from weevr_cli.validation.results import ValidationIssue
 
@@ -516,7 +517,9 @@ def test_validate_json_contract(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     project = _make_project(tmp_path, {"p.thread": _PARAM_THREAD})
     monkeypatch.chdir(project)
     data = _json_validate(["p.thread"])
-    assert set(data) == {"exit_code", "valid", "errors", "warnings", "files_checked", "issues"}
+    assert set(data) == {
+        "exit_code", "valid", "errors", "warnings", "info", "files_checked", "issues",
+    }  # fmt: skip
     assert set(data["issues"][0]) == {
         "severity", "file", "message", "location", "code", "name",
         "line", "column", "pointer", "hint", "docs_url",
@@ -1741,3 +1744,211 @@ def test_thread_with_a_load_error_gets_no_second_load(
     code, _ = _load_warnings(["bad.thread"])
     assert code == 1
     assert calls == []
+
+
+# A thread whose target writes to the session's mounted lakehouse (weevr-core R206).
+_FUSE_THREAD = (
+    'config_version: "2.0"\n'
+    "sources:\n  raw:\n    type: csv\n    path: Files/raw.csv\n"
+    "target:\n  path: /lakehouse/default/Tables/raw\n"
+)
+
+
+def _info_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A project whose only issue is reported as info (R206, mapped to info for the test)."""
+    monkeypatch.setitem(validate_engine.SEVERITY_OVERRIDES, "R206", "info")
+    project = _make_project(
+        tmp_path,
+        {
+            "staging/stg_customers.thread": _FUSE_THREAD,
+            "staging.weave": _WEAVE,
+            "daily.loom": _LOOM,
+        },
+    )
+    monkeypatch.chdir(project)
+    return project
+
+
+def test_info_issue_passes_and_is_counted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _info_project(tmp_path, monkeypatch)
+    data = _json_validate([])
+    assert data["exit_code"] == 0
+    assert data["valid"] is True
+    assert (data["errors"], data["warnings"], data["info"]) == (0, 0, 1)
+    assert [(i["severity"], i["code"]) for i in data["issues"]] == [("info", "R206")]
+
+
+def test_strict_does_not_fail_on_info(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _info_project(tmp_path, monkeypatch)
+    result = runner.invoke(app, ["--json", "validate", "--strict"])
+    data = json.loads(result.stdout)
+    assert result.exit_code == 0
+    assert [i["severity"] for i in data["issues"]] == ["info"]
+
+
+def test_info_issue_text_output(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _info_project(tmp_path, monkeypatch)
+    result = runner.invoke(app, ["validate"])
+    assert result.exit_code == 0
+    assert re.search(r"info\s+R206", result.output)
+    assert result.output.rstrip().endswith("0 errors, 0 warnings, 1 info")
+
+
+def test_summary_has_no_info_count_without_info(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(tmp_path, {"lone.thread": _THREAD})
+    monkeypatch.chdir(project)
+    result = runner.invoke(app, ["validate"])
+    assert result.exit_code == 0
+    assert "info" not in result.output.rstrip().splitlines()[-1]
+
+
+def _codes(args: list[str]) -> tuple[int, list[tuple[str, str, str]]]:
+    """Exit code and (severity, code, file) of each R2xx issue from a --json validate run."""
+    result = runner.invoke(app, ["--json", "validate", *args])
+    data = json.loads(result.stdout)
+    issues = [
+        (i["severity"], i["code"], i["file"])
+        for i in data["issues"]
+        if str(i["code"]).startswith("R2")
+    ]
+    return result.exit_code, issues
+
+
+def test_orphan_thread_reports_a_mount_path_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(tmp_path, {"lone.thread": _FUSE_THREAD})
+    monkeypatch.chdir(project)
+    assert _codes([]) == (0, [("warning", "R206", "lone.thread")])
+
+
+def test_thread_validated_alone_reports_a_mount_path_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(tmp_path, {"lone.thread": _FUSE_THREAD})
+    monkeypatch.chdir(project)
+    assert _codes(["lone.thread"]) == (0, [("warning", "R206", "lone.thread")])
+
+
+def test_thread_under_a_weave_reports_a_mount_path_write_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(
+        tmp_path,
+        {"staging/stg_customers.thread": _FUSE_THREAD, "staging.weave": _WEAVE},
+    )
+    monkeypatch.chdir(project)
+    _, issues = _codes([])
+    assert issues == [("warning", "R206", "staging/stg_customers.thread")]
+
+
+_CONNECTION_THREAD = (
+    'config_version: "2.0"\n'
+    "sources:\n  raw:\n    type: delta\n    connection: bronze\n    table: raw\n"
+    "target:\n  table: out\n"
+)
+_CONNECTION_WEAVE = (
+    'config_version: "2.0"\n'
+    "connections:\n  bronze:\n    type: onelake\n    workspace: ws\n    lakehouse: lh\n"
+    "threads:\n  - ref: staging/stg_customers.thread\n"
+)
+
+
+def test_lone_thread_does_not_report_a_connection_its_weave_declares(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(
+        tmp_path,
+        {"staging/stg_customers.thread": _CONNECTION_THREAD, "staging.weave": _CONNECTION_WEAVE},
+    )
+    monkeypatch.chdir(project)
+    assert _codes(["staging/stg_customers.thread"]) == (0, [])
+    assert _codes([]) == (0, [])
+
+
+_UNDECLARED_THREAD = _CONNECTION_THREAD.replace("connection: bronze", "connection: nope")
+_MIXED_WEAVE = _CONNECTION_WEAVE.replace(
+    "workspace: ws", "workspace: 11111111-1111-1111-1111-111111111111"
+)
+
+
+@pytest.mark.parametrize(
+    "args", [pytest.param(["staging.weave"], id="weave"), pytest.param([], id="project-scan")]
+)
+def test_undeclared_connection_fails_on_the_thread(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, args: list[str]
+) -> None:
+    project = _make_project(
+        tmp_path,
+        {"staging/stg_customers.thread": _UNDECLARED_THREAD, "staging.weave": _CONNECTION_WEAVE},
+    )
+    monkeypatch.chdir(project)
+    code, issues = _codes(args)
+    assert code == 1
+    assert set(issues) == {("error", "R201", "staging/stg_customers.thread")}
+
+
+def test_undeclared_connection_fails_under_a_loom(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(
+        tmp_path,
+        {
+            "staging/stg_customers.thread": _UNDECLARED_THREAD,
+            "staging.weave": _CONNECTION_WEAVE,
+            "daily.loom": _LOOM,
+        },
+    )
+    monkeypatch.chdir(project)
+    code, issues = _codes(["daily.loom"])
+    assert code == 1
+    assert set(issues) == {("error", "R201", "staging/stg_customers.thread")}
+
+
+def test_connection_mixing_a_guid_and_a_name_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(
+        tmp_path,
+        {"staging/stg_customers.thread": _CONNECTION_THREAD, "staging.weave": _MIXED_WEAVE},
+    )
+    monkeypatch.chdir(project)
+    code, issues = _codes(["staging.weave"])
+    assert code == 1
+    assert issues == [("error", "R207", "staging/stg_customers.thread")]
+
+
+def test_weave_over_a_mount_path_write_passes_with_a_warning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(
+        tmp_path,
+        {"staging/stg_customers.thread": _FUSE_THREAD, "staging.weave": _WEAVE},
+    )
+    monkeypatch.chdir(project)
+    assert _codes(["staging.weave"]) == (0, [("warning", "R206", "staging/stg_customers.thread")])
+
+
+_TABLE_THREAD = (
+    'config_version: "2.0"\n'
+    "sources:\n  raw:\n    type: delta\n    table: bronze_raw\n"
+    "target:\n  table: silver_raw\n"
+)
+
+
+def test_table_only_project_validates_clean(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(
+        tmp_path,
+        {
+            "staging/stg_customers.thread": _TABLE_THREAD,
+            "staging.weave": _WEAVE,
+            "daily.loom": _LOOM,
+        },
+    )
+    monkeypatch.chdir(project)
+    data = _json_validate([])
+    assert (data["exit_code"], data["issues"]) == (0, [])

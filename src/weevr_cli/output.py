@@ -62,6 +62,9 @@ def print_error(
         err_console.print(Panel(message, title="Error", border_style="red"), highlight=False)
 
 
+_SEVERITY_STYLES = {"error": "red", "warning": "yellow", "info": "cyan"}
+
+
 def _position(issue: ValidationIssue) -> str:
     line = str(issue.line) if issue.line is not None else "-"
     column = str(issue.column) if issue.column is not None else "-"
@@ -78,7 +81,7 @@ def print_issues(issues: list[ValidationIssue], console: Console) -> None:
         console.print(f"\n[bold]{escape(file_path)}[/bold]", soft_wrap=True)
         width = max(len(_position(i)) for i in file_issues)
         for issue in file_issues:
-            style = "red" if issue.severity == "error" else "yellow"
+            style = _SEVERITY_STYLES.get(issue.severity, "yellow")
             label = escape(" ".join(part for part in (issue.code, issue.name) if part))
             console.print(
                 f"  {_position(issue):>{width}}  [{style}]{issue.severity:<7}[/{style}]  "

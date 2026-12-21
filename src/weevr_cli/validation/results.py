@@ -8,7 +8,10 @@ from typing import TYPE_CHECKING, Any, Literal
 if TYPE_CHECKING:
     from weevr.diagnostics import Diagnostic
 
-Severity = Literal["error", "warning"]
+Severity = Literal["error", "warning", "info"]
+
+
+_SEVERITIES: dict[str, Severity] = {"error": "error", "warning": "warning", "info": "info"}
 
 
 def pointer_to_location(pointer: str | None) -> str | None:
@@ -28,7 +31,7 @@ class ValidationIssue:
     """A single validation finding.
 
     Attributes:
-        severity: Either "error" or "warning".
+        severity: "error", "warning" or "info". Only errors fail validation.
         message: Human-readable description of the issue.
         file: Path to the file where the issue was found.
         location: Optional dotted path to the value within the file.
@@ -39,6 +42,9 @@ class ValidationIssue:
         pointer: JSON pointer to the value within ``file``.
         hint: What to change, when known.
         docs_url: Where the code is documented.
+        pointer_in_file: Whether ``pointer`` points into ``file``. False when
+            the issue was placed on another file (the one being checked)
+            because weevr-core named none. Not part of the JSON output.
     """
 
     severity: Severity
@@ -52,24 +58,31 @@ class ValidationIssue:
     pointer: str | None = None
     hint: str | None = None
     docs_url: str | None = None
+    pointer_in_file: bool = field(default=False, repr=False)
 
     @classmethod
     def from_diagnostic(
-        cls, diagnostic: Diagnostic, *, file: str, severity: Severity | None = None
+        cls,
+        diagnostic: Diagnostic,
+        *,
+        file: str,
+        severity: Severity | None = None,
+        pointer_in_file: bool = False,
     ) -> ValidationIssue:
         """Build an issue from one of weevr-core's diagnostics.
 
         Args:
             diagnostic: The diagnostic to report.
             file: The file to report it on, as shown to the user.
-            severity: Overrides the diagnostic's severity. weevr-core's
-                ``info`` is reported as a warning.
+            severity: Overrides the diagnostic's severity, which is kept
+                otherwise (``error``, ``warning`` or ``info``).
+            pointer_in_file: Whether ``file`` is the file the diagnostic names.
 
         Returns:
             The issue.
         """
         if severity is None:
-            severity = "error" if diagnostic.severity.value == "error" else "warning"
+            severity = _SEVERITIES.get(diagnostic.severity.value, "warning")
         return cls(
             severity=severity,
             message=diagnostic.message,
@@ -82,6 +95,7 @@ class ValidationIssue:
             pointer=diagnostic.pointer,
             hint=diagnostic.hint or None,
             docs_url=diagnostic.docs_url,
+            pointer_in_file=pointer_in_file,
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -124,6 +138,11 @@ class ValidationResult:
         return [i for i in self.issues if i.severity == "warning"]
 
     @property
+    def infos(self) -> list[ValidationIssue]:
+        """Return only info-severity issues."""
+        return [i for i in self.issues if i.severity == "info"]
+
+    @property
     def is_valid(self) -> bool:
         """True if there are no errors."""
         return len(self.errors) == 0
@@ -140,6 +159,7 @@ class ValidationResult:
             "valid": self.is_valid,
             "errors": len(self.errors),
             "warnings": len(self.warnings),
+            "info": len(self.infos),
             "files_checked": self.files_checked,
             "issues": [i.to_dict() for i in self.issues],
         }

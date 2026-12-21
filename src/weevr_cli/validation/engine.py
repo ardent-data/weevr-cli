@@ -80,6 +80,15 @@ def display_path(path: Path, project_root: Path | None) -> str:
     return str(path)
 
 
+def _named_file(file: str | None, project_root: Path | None) -> str | None:
+    """The file a diagnostic names, if it is a real one, as shown to the user."""
+    if file:
+        candidate = Path(file)
+        if candidate.is_absolute() and candidate.is_file():
+            return display_path(candidate, project_root)
+    return None
+
+
 def issue_file(file: str | None, fallback: str, project_root: Path | None) -> str:
     """Pick the file to report a diagnostic on.
 
@@ -87,11 +96,7 @@ def issue_file(file: str | None, fallback: str, project_root: Path | None) -> st
     ref string itself, which is not a real file, and some diagnostics name no
     file; those go on ``fallback``, the file being checked.
     """
-    if file:
-        candidate = Path(file)
-        if candidate.is_absolute() and candidate.is_file():
-            return display_path(candidate, project_root)
-    return fallback
+    return _named_file(file, project_root) or fallback
 
 
 def issue_from_diagnostic(
@@ -107,10 +112,12 @@ def issue_from_diagnostic(
     Returns:
         The issue.
     """
+    named = _named_file(diagnostic.file, project_root)
     issue = ValidationIssue.from_diagnostic(
         diagnostic,
-        file=issue_file(diagnostic.file, fallback, project_root),
+        file=named or fallback,
         severity=SEVERITY_OVERRIDES.get(diagnostic.code),
+        pointer_in_file=named is not None,
     )
     if issue.hint is None and issue.code == _UNKNOWN_KEY:
         issue.hint = _upgrade_hint()
@@ -263,19 +270,33 @@ def dedupe_issues(issues: list[ValidationIssue]) -> list[ValidationIssue]:
     """Drop repeated issues, keeping the first of each.
 
     A broken thread is reported when it is validated and again for every
-    weave that references it; all of those name the thread's file.
+    weave that references it; all of those name the thread's file. An issue
+    whose pointer is into its own file is the same issue wherever it was
+    found, so its message is left out of the comparison: weevr-core words one
+    finding differently from a loom's load and from a weave's (the lookup
+    chain it names). An issue placed on the file being checked keeps its
+    message in the key, since its pointer is into some other file.
     """
     seen: set[tuple[object, ...]] = set()
     unique: list[ValidationIssue] = []
     for issue in issues:
-        key = (
-            issue.severity,
-            issue.code,
-            issue.file,
-            issue.location,
-            issue.line,
-            issue.message,
-        )
+        if issue.pointer and issue.pointer_in_file:
+            key: tuple[object, ...] = (
+                issue.severity,
+                issue.code,
+                issue.file,
+                issue.pointer,
+                issue.line,
+            )
+        else:
+            key = (
+                issue.severity,
+                issue.code,
+                issue.file,
+                issue.location,
+                issue.line,
+                issue.message,
+            )
         if key not in seen:
             seen.add(key)
             unique.append(issue)

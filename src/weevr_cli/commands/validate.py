@@ -31,10 +31,22 @@ from weevr_cli.validation.params import mask_values
 from weevr_cli.validation.results import ValidationIssue, ValidationResult
 from weevr_cli.validation.semantic import check_resolved, check_resolved_tree
 
+# Registry warnings about the thread's own file alone: ``R206`` is a target or
+# export path in ``/lakehouse/`` mount form, whatever weave the thread runs under.
+_THREAD_OWN_REGISTRY_CODES = frozenset({"R206"})
+
 
 def _is_thread_config_warning(issue: ValidationIssue) -> bool:
-    """Whether a thread's own load issue holds wherever the thread runs (a ``C`` warning)."""
-    return issue.severity == "warning" and (issue.code or "").startswith("C")
+    """Whether a thread's own load warning holds wherever the thread runs.
+
+    That is its ``C`` warnings and the registry warnings that depend on its
+    own file alone. ``R202`` is left out: the connection may come from the
+    weave the thread runs under.
+    """
+    code = issue.code or ""
+    return issue.severity == "warning" and (
+        code.startswith("C") or code in _THREAD_OWN_REGISTRY_CODES
+    )
 
 
 def _find_weevr_files(
@@ -117,7 +129,7 @@ def _loom_supplied_column_sets(
 
 def _render_rich(result: ValidationResult, state: AppState) -> None:
     """Render validation results as one line per issue, grouped by file."""
-    if result.is_valid and not result.warnings:
+    if result.is_valid and not result.warnings and not result.infos:
         state.console.print(
             f"[green]Validation passed[/green] ({result.files_checked} files checked)"
         )
@@ -126,10 +138,11 @@ def _render_rich(result: ValidationResult, state: AppState) -> None:
     print_issues(result.issues, state.console)
 
     # Summary
+    info = f", [cyan]{len(result.infos)} info[/cyan]" if result.infos else ""
     state.console.print(
         f"\n{result.files_checked} files checked, "
         f"[red]{len(result.errors)} errors[/red], "
-        f"[yellow]{len(result.warnings)} warnings[/yellow]"
+        f"[yellow]{len(result.warnings)} warnings[/yellow]{info}"
     )
 
 
@@ -239,7 +252,8 @@ def run_validate(
     # it; a thread no such load covered reports its own (worded differently by
     # weevr-core, so the two would not merge as duplicates). Loaded alone, a
     # thread also draws params and registry diagnostics that depend on the
-    # weave or loom it runs under, so only its config warnings are kept.
+    # weave or loom it runs under, so only the warnings about its own file are
+    # kept (``_is_thread_config_warning``).
     covered: set[str] = set()
     lone_threads: list[tuple[Path, dict[str, Any]]] = []
     for file_path, kind in files_to_check:
